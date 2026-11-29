@@ -1,7 +1,8 @@
 name: Sky Shark quick signed test build
 on:
   push:
-    branches: ['quick/**']
+    branches: ['quick/5.1.34']
+    paths: ['ci/artwork/jeweled_gold_shark_sky_emblem.png']
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,7 +36,7 @@ jobs:
           from pathlib import Path
           base=os.environ['KIT_BASE']
           changed=subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines()
-          allowed=lambda p:p.startswith('app/src/main/java/') or p.startswith('.github/workflows/') or p in ('app/build.gradle.kts','app/src/main/AndroidManifest.xml') or p in ('ci/SdrStreamMatchTest.java','ci/SdrFrameSlotTest.java','ci/PqPreviewLutTest.java','ci/prepare_wave_login.py','ci/artwork/wave_login_source.b64','ci/artwork/sky-shark-approved-artwork.zip')
+          allowed=lambda p:p.startswith('app/src/main/java/') or p.startswith('.github/workflows/') or p in ('app/build.gradle.kts','app/src/main/AndroidManifest.xml') or p in ('ci/SdrStreamMatchTest.java','ci/SdrFrameSlotTest.java','ci/PqPreviewLutTest.java','ci/prepare_wave_login.py','ci/artwork/wave_login_source.b64','ci/artwork/sky-shark-approved-artwork.zip','ci/artwork/jeweled_gold_shark_sky_emblem.png')
           assert all(map(allowed,changed)), 'Quick build only supports Java and version changes; use full workflow for other files: '+str([p for p in changed if not allowed(p)])
           gradle=Path('app/build.gradle.kts').read_text()
           old=subprocess.check_output(['git','show',base+':app/build.gradle.kts'],text=True)
@@ -231,6 +232,37 @@ jobs:
               assert Image.open(target).size==device_size
               print(name,"AI UHD master:",master_size,"launcher-safe:",device_size)
           PY
+      - name: Prepare exact approved high-contrast launcher icon
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import os, hashlib
+          import numpy as np
+          import torch
+          from PIL import Image
+          from basicsr.archs.rrdbnet_arch import RRDBNet
+          from realesrgan import RealESRGANer
+          source=Path("ci/artwork/jeweled_gold_shark_sky_emblem.png")
+          assert hashlib.sha256(source.read_bytes()).hexdigest()=="bd45c7de7295ecee9269c754838c98fd13e5c9268eb1fd597677dba9b42e7517"
+          original=Image.open(source).convert("RGB")
+          assert original.size==(1254,1254)
+          torch.set_num_threads(2)
+          model=RRDBNet(num_in_ch=3,num_out_ch=3,num_feat=64,num_block=23,num_grow_ch=32,scale=2)
+          engine=RealESRGANer(scale=2,model_path="RealESRGAN_x2plus.pth",model=model,tile=128,tile_pad=16,pre_pad=0,half=False,device=torch.device("cpu"))
+          bgr=np.ascontiguousarray(np.array(original)[:,:,::-1])
+          enhanced,_=engine.enhance(bgr,outscale=2)
+          restored=Image.fromarray(np.ascontiguousarray(enhanced[:,:,::-1]),"RGB")
+          size=(3840,3840)
+          master=Image.blend(original.resize(size,Image.Resampling.LANCZOS),restored.resize(size,Image.Resampling.LANCZOS),.40)
+          masters=Path(os.environ["RUNNER_TEMP"])/"launcher-masters"
+          masters.mkdir(exist_ok=True)
+          master.save(masters/"sky_shark_launcher.png",optimize=True)
+          target=Path("app/src/main/res/drawable-nodpi/sky_shark_launcher.png")
+          master.resize((1536,1536),Image.Resampling.LANCZOS).save(target,optimize=True)
+          assert Image.open(target).size==(1536,1536)
+          assert Image.open(masters/"sky_shark_launcher.png").size==size
+          print("Exact approved high contrast design; UHD master and antialiased launcher asset")
+          PY
       - name: Upload UHD launcher artwork masters
         uses: actions/upload-artifact@v4
         with:
@@ -327,8 +359,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run view 46251361806 --repo "$GITHUB_REPOSITORY" --json conclusion,headSha | jq -e '.conclusion=="success" and .headSha=="4c89948ff7593e40c67460f375bb09ed24de291f"'
-          gh run download 46251361806 --repo "$GITHUB_REPOSITORY" --name Sky-Shark-5.1.32-quick-install-verified --dir "$RUNNER_TEMP/prior520"
+          gh run view 46254365432 --repo "$GITHUB_REPOSITORY" --json conclusion,headSha | jq -e '.conclusion=="success" and .headSha=="c27f54913bb4d3f1814b0285dc43e6bedb54c2be"'
+          gh run download 46254365432 --repo "$GITHUB_REPOSITORY" --name Sky-Shark-5.1.33-quick-install-verified --dir "$RUNNER_TEMP/prior520"
           (cd "$RUNNER_TEMP/prior520" && sha256sum -c quick-install-verified.sha256)
           cert=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/prior520/SharkNailTV.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           test "$cert" = '14fea534b29f1196c0a2fcb0618cde8f6391ad6e9153a941fd8c86e3cb0fca96'
@@ -347,7 +379,7 @@ jobs:
           script: |
             set -e
             adb install "$RUNNER_TEMP/prior520/SharkNailTV.apk"
-            adb shell dumpsys package com.example.xtreamtv | grep -F 'versionCode=50132 '
+            adb shell dumpsys package com.example.xtreamtv | grep -F 'versionCode=50133 '
             adb install -r SharkNailTV.apk
             adb shell dumpsys package com.example.xtreamtv | grep -F "versionCode=$VERSION_CODE "
             adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.example.xtreamtv | grep -F com.example.xtreamtv/.MainActivity
@@ -392,7 +424,7 @@ jobs:
           if-no-files-found: warn
 
   publish-approved-ota:
-    if: github.ref == 'refs/heads/quick/5.1.33'
+    if: github.ref == 'refs/heads/quick/5.1.34'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -407,16 +439,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Sky-Shark-5.1.33-quick-install-verified
+          name: Sky-Shark-5.1.34-quick-install-verified
       - name: Verify APK and prior published release
         shell: bash
         run: |
           set -euo pipefail
           sha256sum -c quick-install-verified.sha256
-          test "$(gh release view --json tagName --jq .tagName)" = v5.1.32
+          test "$(gh release view --json tagName --jq .tagName)" = v5.1.33
           mkdir -p prior
-          gh release download v5.1.32 --pattern SharkNailTV.apk --pattern ffmpeg-source.tar.gz --dir prior
-          echo '95d231cf3904fa58b0cfa2b48d7baf34ccd19ecfdf64bc1c60b9141114b72e00  prior/SharkNailTV.apk' | sha256sum -c -
+          gh release download v5.1.33 --pattern SharkNailTV.apk --pattern ffmpeg-source.tar.gz --dir prior
+          echo '33b204c60bc7732ce12ef82fa780658c2077d670895f7b3bbe847b8d0abeb3ce  prior/SharkNailTV.apk' | sha256sum -c -
           echo '50b43dcdd3179513fa85a22712b2f24bc1621745fe6112570683c43de8880cab  prior/ffmpeg-source.tar.gz' | sha256sum -c -
           cp prior/ffmpeg-source.tar.gz .
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f -print -quit)"
@@ -426,7 +458,7 @@ jobs:
           cert=$("$tools/apksigner" verify --print-certs SharkNailTV.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           test "$cert" = '14fea534b29f1196c0a2fcb0618cde8f6391ad6e9153a941fd8c86e3cb0fca96'
           test "$cert" = "$("$tools/apksigner" verify --print-certs prior/SharkNailTV.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
-          "$tools/aapt" dump badging SharkNailTV.apk | grep -F "package: name='com.example.xtreamtv' versionCode='50133' versionName='5.1.33'"
+          "$tools/aapt" dump badging SharkNailTV.apk | grep -F "package: name='com.example.xtreamtv' versionCode='50134' versionName='5.1.34'"
           unzip -tq SharkNailTV.apk
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             unzip -p SharkNailTV.apk "lib/$abi/libffmpegJNI.so" > new-lib.so
@@ -439,7 +471,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v5.1.33
+          tag=v5.1.34
           checksum=$(sha256sum SharkNailTV.apk | cut -d' ' -f1)
           bytes=$(stat -c %s SharkNailTV.apk)
           jq -n --arg tag "$tag" --arg link "https://github.com/$GH_REPO/releases/download/$tag/SharkNailTV.apk" --arg digest "sha256:$checksum" --argjson size "$bytes" '{tag_name:$tag,assets:[{name:"SharkNailTV.apk",browser_download_url:$link,size:$size,digest:$digest}]}' > update.json
@@ -447,7 +479,7 @@ jobs:
             test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
             test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
           else
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Sky Shark 5.1.33" --notes "Matte solid-gold launcher medallion with circular diamond rim; AI UHD launcher and banner masters and optimized display assets. Avoid redundant catalogue adapter reset on cache hits and stale focus callbacks. Existing home, login, player and playback settings unchanged. Signed upgrade verified from 5.1.32 on emulator; TV launcher appearance and performance require physical testing."
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Sky Shark 5.1.34" --notes "Approved high-contrast launcher icon with oversized white SKY and shark mark, dark outline, matte gold face and diamond border. Dedicated launcher resource; other artwork, playback, settings and navigation unchanged. Signed upgrade checked from 5.1.33; physical TV appearance requires testing."
           fi
           gh release upload "$tag" SharkNailTV.apk update.json ffmpeg-source.tar.gz --clobber
           gh release view "$tag" --json assets | jq -e --arg digest "sha256:$checksum" --argjson size "$bytes" '(.assets | length)==3 and any(.assets[]; .name=="SharkNailTV.apk" and .size==$size and .digest==$digest) and any(.assets[]; .name=="update.json" and .size>0) and any(.assets[]; .name=="ffmpeg-source.tar.gz" and .size>0)'
