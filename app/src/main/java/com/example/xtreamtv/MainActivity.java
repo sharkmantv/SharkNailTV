@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
  static class GuideData{final List<Programme> shows;final long fetched=System.currentTimeMillis();final boolean extended;GuideData(List<Programme>s,boolean x){shows=s;extended=x;}}
  final ThreadPoolExecutor posterIo=new ThreadPoolExecutor(3,3,30,TimeUnit.SECONDS,new ArrayBlockingQueue<Runnable>(64),backgroundWorkers("SharkPosters"),new ThreadPoolExecutor.AbortPolicy());
  final android.util.LruCache<String,String> posterUrls=new android.util.LruCache<>(500);
+ PosterDiskCache posterDisk;
  final android.util.LruCache<String,android.graphics.Bitmap> posterCache=new android.util.LruCache<String,android.graphics.Bitmap>(24*1024*1024){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getAllocationByteCount();}};
  android.content.SharedPreferences prefs;
  LinearLayout body;
@@ -269,7 +270,7 @@ public class MainActivity extends Activity {
  @Override public void onLowMemory(){super.onLowMemory();clearCatalogue();posterCache.evictAll();posterUrls.evictAll();invalidateGuideCache();posterIo.purge();rowGuideIo.purge();if(!page.equals("Home"))PremiumMockupHome.trimArtwork();}
  static class Item { String id,name,ext,art="",year="",tmdb="",epgId="",epgRegion=""; Item(String i,String n,String e){id=i;name=n;ext=e;} }
  interface Work<T>{T run()throws Exception;} interface Done<T>{void run(T t);} interface Pick{void run(Item i,int p);}
- @Override public void onCreate(Bundle b){super.onCreate(b);posterIo.allowCoreThreadTimeOut(true);rowGuideIo.allowCoreThreadTimeOut(true);if(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice()){posterCache.resize(16*1024*1024);guideCache.resize(2400);}getWindow().addFlags(128);prefs=getSharedPreferences("clean_shark_sky",0);regionalGuide=new RegionalGuide(this,()->ui.post(()->{if(isFinishing()||isDestroyed())return;invalidateGuideCache();if(!full&&!stopped&&page.equals("Live TV")){if(right!=null&&right.getAdapter() instanceof LiveGuideRows)((LiveGuideRows)right.getAdapter()).refreshVisible(right);if(highlightedGuideItem!=null)loadEpg(highlightedGuideItem);if(regionalGuideRefresh!=null)regionalGuideRefresh.run();}}));if(!prefs.getBoolean("baseline_reset_50043",false)){restorePlaybackDefaults();prefs.edit().putBoolean("baseline_reset_50043",true).apply();}if(!prefs.getBoolean("refresh_policy_50060",false)){prefs.edit().putBoolean("match_frame_rate",true).putBoolean("refresh_policy_50060",true).apply();}if(!prefs.getBoolean("native_range_50068",false)){android.content.SharedPreferences.Editor migration=prefs.edit().putBoolean("native_range_50068",true);if("Prefer SDR".equals(prefs.getString("range_live","Auto")))migration.putString("range_live","Auto");if("Prefer SDR".equals(prefs.getString("range_vod","Auto")))migration.putString("range_vod","Auto");migration.apply();}if(!prefs.getBoolean("decoder_sdr_50069",false)){prefs.edit().putBoolean("decoder_sdr_50069",true).putString("range_live","Prefer SDR").apply();}server=prefs.getString("server","");user=prefs.getString("user","");pass=ProviderCredentialStore.load(prefs);if(pass.isEmpty())server="";liveExt=prefs.getString("format","ts");download=prefs.getLong("download",-1);uiRegular=PremiumVisuals.font(this,false);uiMedium=PremiumVisuals.font(this,true);uiLight=uiRegular;applyDisplayMode();StreamTransport.prepare(this,networkEngine());startupLogin=true;login("Home");}
+ @Override public void onCreate(Bundle b){super.onCreate(b);posterDisk=new PosterDiskCache(getCacheDir());posterIo.allowCoreThreadTimeOut(true);rowGuideIo.allowCoreThreadTimeOut(true);if(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice()){posterCache.resize(16*1024*1024);guideCache.resize(2400);}getWindow().addFlags(128);prefs=getSharedPreferences("clean_shark_sky",0);regionalGuide=new RegionalGuide(this,()->ui.post(()->{if(isFinishing()||isDestroyed())return;invalidateGuideCache();if(!full&&!stopped&&page.equals("Live TV")){if(right!=null&&right.getAdapter() instanceof LiveGuideRows)((LiveGuideRows)right.getAdapter()).refreshVisible(right);if(highlightedGuideItem!=null)loadEpg(highlightedGuideItem);if(regionalGuideRefresh!=null)regionalGuideRefresh.run();}}));if(!prefs.getBoolean("baseline_reset_50043",false)){restorePlaybackDefaults();prefs.edit().putBoolean("baseline_reset_50043",true).apply();}if(!prefs.getBoolean("refresh_policy_50060",false)){prefs.edit().putBoolean("match_frame_rate",true).putBoolean("refresh_policy_50060",true).apply();}if(!prefs.getBoolean("native_range_50068",false)){android.content.SharedPreferences.Editor migration=prefs.edit().putBoolean("native_range_50068",true);if("Prefer SDR".equals(prefs.getString("range_live","Auto")))migration.putString("range_live","Auto");if("Prefer SDR".equals(prefs.getString("range_vod","Auto")))migration.putString("range_vod","Auto");migration.apply();}if(!prefs.getBoolean("decoder_sdr_50069",false)){prefs.edit().putBoolean("decoder_sdr_50069",true).putString("range_live","Prefer SDR").apply();}server=prefs.getString("server","");user=prefs.getString("user","");pass=ProviderCredentialStore.load(prefs);if(pass.isEmpty())server="";liveExt=prefs.getString("format","ts");download=prefs.getLong("download",-1);uiRegular=PremiumVisuals.font(this,false);uiMedium=PremiumVisuals.font(this,true);uiLight=uiRegular;applyDisplayMode();StreamTransport.prepare(this,networkEngine());startupLogin=true;login("Home");}
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
  GradientDrawable bg(int a,int b,int border,int width){GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{a,b});g.setCornerRadius(0);if(width>0)g.setStroke(dp(width),border);return g;}
@@ -660,6 +661,7 @@ public class MainActivity extends Activity {
   final File[] external=getExternalCacheDirs();
   new Thread(()->{
    CleanResult result=new CleanResult();
+   if(posterDisk!=null)posterDisk.disable();
    clearCacheContents(internal,result);
    File partial=new File(updateFile().getParentFile(),"update-part.apk");if(partial.isFile()){long size=partial.length();if(partial.delete())result.bytes+=size;else result.failed++;}
    if(external!=null)for(File dir:external)clearCacheContents(dir,result);
@@ -673,7 +675,7 @@ public class MainActivity extends Activity {
    });
   },"shark-cache-clean").start();
  }
- void tmdbSettings(){page="Settings";screen("TMDB artwork");EditText key=field("TMDB v3 key (optional override)",prefs.getString("tmdb_override",""),129);status=text(tmdbKey().isEmpty()?"No TMDB key configured":"TMDB configured · high resolution posters",14);body.addView(status);LinearLayout r=row();button(r,"Save",()->{String v=key.getText().toString().trim();if(!v.isEmpty()&&!v.matches("[a-fA-F0-9]{32}")){msg("Invalid TMDB v3 key");return;}prefs.edit().putString("tmdb_override",v).apply();posterUrls.evictAll();posterCache.evictAll();tmdbSettings();});button(r,"Refresh artwork",()->{posterUrls.evictAll();posterCache.evictAll();msg("Artwork cache cleared");});button(r,"Back",this::settings);body.addView(r);}
+ void tmdbSettings(){page="Settings";screen("TMDB artwork");EditText key=field("TMDB v3 key (optional override)",prefs.getString("tmdb_override",""),129);status=text(tmdbKey().isEmpty()?"No TMDB key configured":"TMDB configured · high resolution posters",14);body.addView(status);LinearLayout r=row();button(r,"Save",()->{String v=key.getText().toString().trim();if(!v.isEmpty()&&!v.matches("[a-fA-F0-9]{32}")){msg("Invalid TMDB v3 key");return;}prefs.edit().putString("tmdb_override",v).apply();posterUrls.evictAll();posterCache.evictAll();tmdbSettings();});button(r,"Refresh artwork",()->{posterUrls.evictAll();posterCache.evictAll();io.execute(()->{posterDisk.clear(false);ui.post(()->msg("Artwork cache cleared"));});});button(r,"Back",this::settings);body.addView(r);}
  String tmdbKey(){String v=prefs.getString("tmdb_override","").trim();return v.isEmpty()?BuildConfig.TMDB_API_KEY:v;}
  void playbackSettings(){
   page="Settings";screen("Playback & display");
@@ -869,11 +871,30 @@ public class MainActivity extends Activity {
   }
   String url=path.matches("/[A-Za-z0-9_.-]+")?"https://image.tmdb.org/t/p/w780"+path:"";posterUrls.put(cacheKey,url);return url.isEmpty()?i.art:url;
  }
+ android.graphics.Bitmap decodePoster(byte[] data){
+  android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();bounds.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(data,0,data.length,bounds);if(bounds.outWidth<=0||bounds.outHeight<=0)return null;
+  android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();opt.inSampleSize=1;while(bounds.outWidth/opt.inSampleSize>1000||bounds.outHeight/opt.inSampleSize>1500)opt.inSampleSize*=2;
+  return android.graphics.BitmapFactory.decodeByteArray(data,0,data.length,opt);
+ }
  android.graphics.Bitmap posterBitmap(String url)throws Exception{
   if(url==null||!(url.startsWith("https://")||url.startsWith("http://")))return null;
   android.graphics.Bitmap cached=posterCache.get(url);if(cached!=null)return cached;
-  okhttp3.Call call=POSTER_HTTP.newCall(new Request.Builder().url(url).build());GuideTask owner=runningGuide.get();if(owner!=null)owner.attach(call);
-  try(Response response=call.execute()){if(!response.isSuccessful()||response.body()==null)return null;try(InputStream in=response.body().byteStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted()||out.size()+n>8*1024*1024)return null;out.write(buf,0,n);}byte[] data=out.toByteArray();android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();bounds.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(data,0,data.length,bounds);if(bounds.outWidth<=0||bounds.outHeight<=0)return null;android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();opt.inSampleSize=1;while(bounds.outWidth/opt.inSampleSize>1000||bounds.outHeight/opt.inSampleSize>1500)opt.inSampleSize*=2;android.graphics.Bitmap b=android.graphics.BitmapFactory.decodeByteArray(data,0,data.length,opt);if(Thread.currentThread().isInterrupted())return null;if(b!=null)posterCache.put(url,b);return b;}}finally{if(owner!=null)owner.detach(call);}
+  java.util.concurrent.locks.ReentrantLock lock=posterDisk.lock(url);lock.lockInterruptibly();
+  try{
+   cached=posterCache.get(url);if(cached!=null)return cached;
+   if(Thread.currentThread().isInterrupted())return null;
+   byte[] stored=posterDisk.read(url);
+   if(stored!=null){android.graphics.Bitmap b=decodePoster(stored);if(b!=null){if(!Thread.currentThread().isInterrupted())posterCache.put(url,b);return b;}posterDisk.remove(url);}
+   okhttp3.Call call=POSTER_HTTP.newCall(new Request.Builder().url(url).build());GuideTask owner=runningGuide.get();if(owner!=null)owner.attach(call);
+   try(Response response=call.execute()){
+    if(!response.isSuccessful()||response.body()==null)return null;
+    try(InputStream in=response.body().byteStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+     byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted()||out.size()+n>8*1024*1024)return null;out.write(buf,0,n);}
+     byte[] data=out.toByteArray();android.graphics.Bitmap b=decodePoster(data);if(Thread.currentThread().isInterrupted())return null;
+     if(b!=null){posterCache.put(url,b);posterDisk.write(url,data);}return b;
+    }
+   }finally{if(owner!=null)owner.detach(call);}
+  }finally{lock.unlock();}
  }
  boolean showPosters(){return page.equals("Movies")||(page.equals("Series")&&seriesId.isEmpty());}
  void setItemsAdapter(List<Item> data,Pick pick){
