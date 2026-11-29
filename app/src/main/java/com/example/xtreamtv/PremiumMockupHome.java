@@ -50,7 +50,7 @@ final class PremiumMockupHome {
   ImageView art=new ImageView(a);art.setImageBitmap(backdrop);art.setScaleType(ImageView.ScaleType.FIT_XY);
   art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);art.setFocusable(false);
   root.place(art,0,0,1648,928);
-  ImageView logo=new ImageView(a);logo.setImageResource(R.drawable.sky_shark_home_brand);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);if(logo.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)((android.graphics.drawable.BitmapDrawable)logo.getDrawable()).setFilterBitmap(true);logo.setContentDescription("SHARK SKY");root.place(logo,611,5,426,109);
+  ImageView logo=new HomeLogo(a);logo.setImageResource(R.drawable.sky_shark_home_brand);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);if(logo.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)((android.graphics.drawable.BitmapDrawable)logo.getDrawable()).setFilterBitmap(true);logo.setContentDescription("SHARK SKY");root.place(logo,611,5,426,109);
   // Anchored to the lower lip of each character in the approved render.
   int[][] mouths={{300,294},{669,295},{1008,301},{1439,285}};
   for(int i=0;i<4;i++)root.place(new MouthDrop(a,i),mouths[i][0]-16,mouths[i][1],32,106);
@@ -60,28 +60,33 @@ final class PremiumMockupHome {
    tile.setOnTouchListener((view,e)->{if(e.getActionMasked()==MotionEvent.ACTION_DOWN)view.requestFocus();return false;});
    tile.setOnClickListener(view->a.navigateHome(dest));int[] p=AREAS[i];root.place(tile,p[0],p[1],p[2],p[3]);tiles[i]=tile;
   }
-  // Soft glints on the lower metal edges of the first three cards.
-  for(int i=0;i<3;i++){int[] rim=RIMS[i];int x=(rim[0]+rim[2])/2;root.place(new MetalGlint(a,i),x-30,rim[3]-18,60,36);}
   for(int i=0;i<4;i++){tiles[i].setNextFocusLeftId(tiles[Math.max(0,i-1)].getId());tiles[i].setNextFocusRightId(tiles[Math.min(3,i+1)].getId());}
   tiles[0].requestFocus();root.post(()->{if(root.isAttachedToWindow()&&!root.hasFocus())tiles[0].requestFocus();});
  }
  static boolean animations(){return android.os.Build.VERSION.SDK_INT<26||android.animation.ValueAnimator.areAnimatorsEnabled();}
- static final class MetalGlint extends View{
-  final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final Path star=new Path();final int offset;
-  MetalGlint(Context c,int i){super(c);offset=i*1300;setFocusable(false);setClickable(false);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
+ static final class HomeLogo extends ImageView{
+  final Paint light=new Paint(Paint.ANTI_ALIAS_FLAG);final Path star=new Path();final RectF bounds=new RectF();
+  static final float[][] HIGHLIGHTS={{.68f,.16f},{.46f,.85f},{.57f,.80f}};
+  HomeLogo(Context c){super(c);}
   @Override protected void onDraw(Canvas c){
-   if(!isShown()||!isAttachedToWindow()||getWindowVisibility()!=VISIBLE||!animations())return;
-   float t=((SystemClock.uptimeMillis()+offset)%4400)/4400f;
-   float f=t<.28f?(float)Math.pow(Math.sin(Math.PI*t/.28f),2):0;
-   if(f>.01f){
-    float x=getWidth()/2f,y=getHeight()/2f,r=Math.max(1,getHeight()*.43f);
-    paint.setShader(new RadialGradient(x,y,r,new int[]{Color.argb((int)(160*f),255,255,255),Color.argb((int)(65*f),185,220,255),0x00ffffff},null,Shader.TileMode.CLAMP));c.drawCircle(x,y,r,paint);paint.setShader(null);
-    float a=getWidth()*.39f*f,b=getHeight()*.27f*f,q=Math.max(.6f,b*.13f);
+   super.onDraw(c);
+   if(getDrawable()==null||!isShown()||getWindowVisibility()!=VISIBLE)return;
+   bounds.set(0,0,getDrawable().getIntrinsicWidth(),getDrawable().getIntrinsicHeight());getImageMatrix().mapRect(bounds);bounds.offset(getPaddingLeft(),getPaddingTop());
+   long now=SystemClock.uptimeMillis();float radius=Math.max(2f,bounds.height()*.15f);
+   for(int i=0;i<HIGHLIGHTS.length;i++){
+    float phase=((now+i*1100L)%3300L)/3300f;
+    float f=phase<.44f?(float)Math.pow(Math.sin(Math.PI*phase/.44f),2):0;
+    if(f<.015f)continue;
+    float x=bounds.left+bounds.width()*HIGHLIGHTS[i][0],y=bounds.top+bounds.height()*HIGHLIGHTS[i][1];
+    light.setShader(new RadialGradient(x,y,radius,new int[]{Color.argb((int)(200*f),255,250,220),Color.argb((int)(85*f),255,199,75),0x00ffffff},null,Shader.TileMode.CLAMP));c.drawCircle(x,y,radius,light);light.setShader(null);
+    float a=radius*1.3f*f,b=radius*.75f*f,q=Math.max(.6f,b*.12f);
     star.reset();star.moveTo(x-a,y);star.lineTo(x-q,y-q);star.lineTo(x,y-b);star.lineTo(x+q,y-q);star.lineTo(x+a,y);star.lineTo(x+q,y+q);star.lineTo(x,y+b);star.lineTo(x-q,y+q);star.close();
-    paint.setColor(Color.argb((int)(230*f),255,255,255));c.drawPath(star,paint);
+    light.setColor(Color.argb((int)(245*f),255,251,235));c.drawPath(star,light);
    }
-   postInvalidateDelayed(50);
+   postInvalidateDelayed(33);
   }
+  @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(visibility==VISIBLE)invalidate();}
+  @Override protected void onVisibilityChanged(View changedView,int visibility){super.onVisibilityChanged(changedView,visibility);if(visibility==VISIBLE)invalidate();}
  }
  static final class MouthDrop extends View{
   final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final Path drop=new Path();final int offset;
