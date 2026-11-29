@@ -79,7 +79,7 @@ final class PremiumWaveLogin {
   TextView description=label("Turn your TV into a premium entertainment hub.\nEnjoy live TV, movies and series in one place.",false,Gravity.TOP);description.setTextColor(MUTED);layout.place(description,78,281,560,58,20);
   ImageView promo=new ImageView(a);BitmapFactory.Options o=new BitmapFactory.Options();o.inScaled=false;android.app.ActivityManager am=(android.app.ActivityManager)a.getSystemService(Context.ACTIVITY_SERVICE);if(am!=null&&am.isLowRamDevice())o.inSampleSize=2;
   Bitmap bitmap=BitmapFactory.decodeResource(a.getResources(),R.drawable.wave_login_promo,o);promo.setImageBitmap(bitmap);promo.setScaleType(ImageView.ScaleType.FIT_CENTER);promo.setContentDescription("Streaming on TV, mobile and Android devices");layout.place(promo,60,368,484,255,0);
-  TextView footer=label("Live TV  •  Movies  •  Series  •  Android TV",false,Gravity.CENTER_VERTICAL);footer.setTextColor(MUTED);layout.place(footer,62,662,600,40,16);
+  TextView footer=label("Licensed to and made by Rustynail",false,Gravity.CENTER_VERTICAL);footer.setTextColor(MUTED);layout.place(footer,62,662,600,40,16);
   View panel=new View(a);panel.setBackground(surface(0xff152c50,0xff0a142c,0xff3b5a84,13));panel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);layout.place(panel,686,73,536,560,0);
   layout.place(label("Login",true,Gravity.CENTER),722,109,465,51,38);
   TextView sub=label("Connect your Xtream Codes account",false,Gravity.CENTER);sub.setTextColor(MUTED);layout.place(sub,722,157,465,29,18);
