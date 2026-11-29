@@ -395,7 +395,7 @@ public class MainActivity extends Activity {
   List<Future<?>> jobs=new ArrayList<>();long until=SystemClock.elapsedRealtime()+10000;
   for(int n=0;n<6;n++)for(int group=0;group<2;group++){
    List<Item> list=group==0?movies:shows;String type=group==0?"movie":"tv";if(n>=list.size())continue;Item item=list.get(n);
-   try{jobs.add(posterIo.submit(()->{try{if(Thread.currentThread().isInterrupted())return;if(!item.art.isEmpty())posterBitmap(item.art);if(!key.isEmpty()&&!Thread.currentThread().isInterrupted())posterBitmap(artwork(item,type,key));}catch(Exception ignored){}}));}catch(RejectedExecutionException ignored){}
+   try{jobs.add(submitGuide(posterIo,()->{try{if(Thread.currentThread().isInterrupted())return;if(!item.art.isEmpty())posterBitmap(item.art);if(!key.isEmpty()&&!Thread.currentThread().isInterrupted())posterBitmap(artwork(item,type,key));}catch(Exception ignored){}}));}catch(RejectedExecutionException ignored){}
   }
   try{for(Future<?> f:jobs){long left=until-SystemClock.elapsedRealtime();if(left<=0)break;try{f.get(left,TimeUnit.MILLISECONDS);}catch(TimeoutException e){break;}catch(ExecutionException ignored){}}}catch(InterruptedException e){Thread.currentThread().interrupt();}finally{for(Future<?> f:jobs)if(!f.isDone())f.cancel(true);posterIo.purge();}
  }
@@ -408,21 +408,19 @@ public class MainActivity extends Activity {
    Uri uri=Uri.parse(host);
    if(!("http".equals(uri.getScheme())||"https".equals(uri.getScheme()))||uri.getHost()==null||uri.getQuery()!=null||uri.getUserInfo()!=null||uri.getFragment()!=null||name.isEmpty()||pw.isEmpty()){msg("Invalid login details.");return;}
    form.progress(5,"Checking subscription…");int token=screenToken;String key=tmdbKey();
-   loginJob=io.submit(()->{try{
+   loginJob=submitGuide(io,()->{try{
     String endpoint=host+"/player_api.php?username="+enc(name)+"&password="+enc(pw);
-    JSONObject j=new JSONObject(get(endpoint));JSONObject info=j.optJSONObject("user_info");
+    JSONObject j=new JSONObject(readProvider(LOGIN_HTTP,endpoint,"SharkSky/5.0",262144));JSONObject info=j.optJSONObject("user_info");
     String rejected=AccountValidity.rejection(info==null?0:info.optInt("auth",0),info==null?"":info.optString("status",""),info==null?"":info.optString("exp_date",""),System.currentTimeMillis()/1000L);
     if(rejected!=null){ui.post(()->{if(token==screenToken&&!isFinishing()&&!isDestroyed()){loginJob=null;form.finishLoading(rejected);}});return;}
     Map<String,List<Item>> staged=new LinkedHashMap<>();String[] types={"live","vod","series"},names={"Live TV","Movies","Series"};
-    boolean incomplete=false;long deadline=SystemClock.elapsedRealtime()+18000;
-    OkHttpClient preloader=LOGIN_HTTP.newBuilder().connectTimeout(3,TimeUnit.SECONDS).readTimeout(5,TimeUnit.SECONDS).callTimeout(6,TimeUnit.SECONDS).build();
+    boolean incomplete=false;
+    OkHttpClient preloader=LOGIN_HTTP;
     for(int n=0;n<types.length;n++){
      if(Thread.currentThread().isInterrupted())return;
-     if(SystemClock.elapsedRealtime()>deadline){incomplete=true;break;}
      String k=types[n];loginProgress(form,token,15+n*23,"Loading "+names[n]+" categories…");
      try{staged.put("cats:"+k,parse(new JSONArray(readProvider(preloader,endpoint+"&action=get_"+k+"_categories","SharkSky/5.0",48*1024*1024)),"category_id","category_name"));}catch(Exception failure){incomplete=true;}
      if(Thread.currentThread().isInterrupted())return;
-     if(SystemClock.elapsedRealtime()>deadline){incomplete=true;break;}
      loginProgress(form,token,25+n*23,"Loading "+names[n]+"…");
      try{List<Item> loaded=parse(new JSONArray(readProvider(preloader,endpoint+"&action="+(k.equals("series")?"get_series":"get_"+k+"_streams"),"SharkSky/5.0",48*1024*1024)),k.equals("series")?"series_id":"stream_id","name");if(loaded.size()<=12000)staged.put("items:"+k+":",loaded);else incomplete=true;}catch(Exception failure){incomplete=true;}
     }
@@ -866,7 +864,8 @@ public class MainActivity extends Activity {
  android.graphics.Bitmap posterBitmap(String url)throws Exception{
   if(url==null||!(url.startsWith("https://")||url.startsWith("http://")))return null;
   android.graphics.Bitmap cached=posterCache.get(url);if(cached!=null)return cached;
-  try(Response response=POSTER_HTTP.newCall(new Request.Builder().url(url).build()).execute()){if(!response.isSuccessful()||response.body()==null)return null;try(InputStream in=response.body().byteStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted()||out.size()+n>8*1024*1024)return null;out.write(buf,0,n);}byte[] data=out.toByteArray();android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();bounds.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(data,0,data.length,bounds);if(bounds.outWidth<=0||bounds.outHeight<=0)return null;android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();opt.inSampleSize=1;while(bounds.outWidth/opt.inSampleSize>1000||bounds.outHeight/opt.inSampleSize>1500)opt.inSampleSize*=2;android.graphics.Bitmap b=android.graphics.BitmapFactory.decodeByteArray(data,0,data.length,opt);if(Thread.currentThread().isInterrupted())return null;if(b!=null)posterCache.put(url,b);return b;}}
+  okhttp3.Call call=POSTER_HTTP.newCall(new Request.Builder().url(url).build());GuideTask owner=runningGuide.get();if(owner!=null)owner.attach(call);
+  try(Response response=call.execute()){if(!response.isSuccessful()||response.body()==null)return null;try(InputStream in=response.body().byteStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted()||out.size()+n>8*1024*1024)return null;out.write(buf,0,n);}byte[] data=out.toByteArray();android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();bounds.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(data,0,data.length,bounds);if(bounds.outWidth<=0||bounds.outHeight<=0)return null;android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();opt.inSampleSize=1;while(bounds.outWidth/opt.inSampleSize>1000||bounds.outHeight/opt.inSampleSize>1500)opt.inSampleSize*=2;android.graphics.Bitmap b=android.graphics.BitmapFactory.decodeByteArray(data,0,data.length,opt);if(Thread.currentThread().isInterrupted())return null;if(b!=null)posterCache.put(url,b);return b;}}finally{if(owner!=null)owner.detach(call);}
  }
  boolean showPosters(){return page.equals("Movies")||(page.equals("Series")&&seriesId.isEmpty());}
  void setItemsAdapter(List<Item> data,Pick pick){
@@ -923,7 +922,7 @@ public class MainActivity extends Activity {
   void paintPoster(H h,Item i,int token,android.graphics.Bitmap b){if(b!=null&&!Thread.currentThread().isInterrupted())ui.post(()->{if(h.bound==i&&token==screenToken&&!isFinishing()){h.art.setImageBitmap(b);h.title.setVisibility(View.GONE);}});}
    void loadPoster(H h,Item i,int token,String key,int retry){
     if(h.bound!=i||token!=screenToken||isFinishing())return;
-    try{h.job=posterIo.submit(()->{
+    try{h.job=submitGuide(posterIo,()->{
      String cacheKey=key+"|"+type+"|"+i.tmdb+"|"+i.name+"|"+yearOf(i);
      String known=posterUrls.get(cacheKey);android.graphics.Bitmap cached=known==null?null:posterCache.get(known.isEmpty()?i.art:known);
      if(cached!=null){paintPoster(h,i,token,cached);return;}
