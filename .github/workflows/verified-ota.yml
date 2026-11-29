@@ -37,7 +37,7 @@ jobs:
           gh run view 46119584104 --json conclusion,headSha --jq '.conclusion+" "+.headSha' | grep -Fx 'success 1113d23a92ca9878904107b134879f7615a94054'
           gh run download 46119584104 --name Sky-Shark-5.0.71-Android-Studio-ready --dir studio-kit
           cp source-kit/ffmpeg-source.tar.gz .
-          # Independently built tarballs may differ in archive timestamps. Verify pinned source trees and recipe.
+          # Compare extracted source trees rather than independently generated archive bytes.
           mkdir -p source-inspect
           tar -xzf ffmpeg-source.tar.gz -C source-inspect
           curl --fail --location --retry 3 https://raw.githubusercontent.com/$GH_REPO/6a34a315c1204c381a5aa4427022c22c104b21a4/ci/build_ffmpeg_beta.sh -o pinned-recipe.sh
@@ -47,54 +47,12 @@ jobs:
             git init -q "reference-$prefix"
             git -C "reference-$prefix" fetch --depth 1 "https://github.com/$repo.git" "$revision"
             test "$(git -C "reference-$prefix" rev-parse FETCH_HEAD)" = "$revision"
-            git -C "reference-$prefix" archive --format=tar --prefix="$prefix/" "$revision" > "reference-$prefix.tar"
-            gzip -dc "source-inspect/$prefix.tar.gz" > "actual-$prefix.tar"
-            cmp "reference-$prefix.tar" "actual-$prefix.tar"
+            mkdir -p "expected-$prefix" "actual-$prefix"
+            git -C "reference-$prefix" archive --format=tar --prefix="$prefix/" "$revision" | tar -xf - -C "expected-$prefix"
+            tar -xzf "source-inspect/$prefix.tar.gz" -C "actual-$prefix"
+            diff -qr "expected-$prefix" "actual-$prefix"
           done
-          (cd studio-kit && grep '  app/libs/media3-ffmpeg-1.12.0-rc01.aar
-      - name: Verify signing, package, version and native libraries
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f -print -quit)"
-          yes | "$SDKMANAGER" --licenses || true
-          "$SDKMANAGER" 'build-tools;36.0.0'
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          cert=$("$tools/apksigner" verify --print-certs SharkNailTV.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-          test "$cert" = '14fea534b29f1196c0a2fcb0618cde8f6391ad6e9153a941fd8c86e3cb0fca96'
-          "$tools/aapt" dump badging SharkNailTV.apk | grep -F "package: name='com.example.xtreamtv' versionCode='$VERSION_CODE' versionName='$VERSION'"
-          unzip -tq SharkNailTV.apk
-          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
-            unzip -l SharkNailTV.apk | grep -F "lib/$abi/libffmpegJNI.so"
-            cmp <(unzip -p SharkNailTV.apk "lib/$abi/libffmpegJNI.so") <(unzip -p studio-kit/app/libs/media3-ffmpeg-1.12.0-rc01.aar "jni/$abi/libffmpegJNI.so")
-          done
-          latest=$(gh release view --json tagName --jq .tagName)
-          test "$latest" != "v$VERSION"
-          test "$(printf '%s\n' "${latest#v}" "$VERSION" | sort -V | tail -1)" = "$VERSION"
-          gh release download "$latest" --pattern SharkNailTV.apk --dir prior
-          priorcert=$("$tools/apksigner" verify --print-certs prior/SharkNailTV.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-          test "$cert" = "$priorcert"
-      - name: Publish approved OTA from a verified draft
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag="v$VERSION"
-          checksum=$(sha256sum SharkNailTV.apk | cut -d' ' -f1)
-          bytes=$(stat -c %s SharkNailTV.apk)
-          jq -n --arg tag "$tag" --arg link "https://github.com/$GH_REPO/releases/download/$tag/SharkNailTV.apk" --arg digest "sha256:$checksum" --argjson size "$bytes" '{tag_name:$tag,assets:[{name:"SharkNailTV.apk",browser_download_url:$link,size:$size,digest:$digest}]}' > update.json
-          if gh release view "$tag" >/dev/null 2>&1; then
-            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
-            test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$BUILD_SHA"
-          else
-            gh release create "$tag" --draft --target "$BUILD_SHA" --title "Sky Shark $VERSION" --notes "Owner-approved quick build; signed and emulator upgrade-verified. Premium home and Wave login artwork. Playback unchanged; device compatibility testing remains ongoing."
-          fi
-          gh release upload "$tag" SharkNailTV.apk update.json ffmpeg-source.tar.gz --clobber
-          gh release view "$tag" --json assets | jq -e --arg digest "sha256:$checksum" --argjson size "$bytes" '(.assets | length)==3 and any(.assets[]; .name=="SharkNailTV.apk" and .size==$size and .digest==$digest) and any(.assets[]; .name=="update.json" and .size>0) and any(.assets[]; .name=="ffmpeg-source.tar.gz" and .size>0)'
-          gh release edit "$tag" --draft=false --latest
-          gh release view --json tagName,isDraft --jq '.tagName+" "+(.isDraft|tostring)' | grep -Fx "$tag false"
-          curl --fail --silent --show-error --location "https://github.com/$GH_REPO/releases/latest/download/update.json" -o live-update.json
-          cmp update.json live-update.json
- FFMPEG-CHECKSUMS.txt | sha256sum -c -)
+          (cd studio-kit && grep '  app/libs/media3-ffmpeg-1.12.0-rc01.aar$' FFMPEG-CHECKSUMS.txt | sha256sum -c -)
           sha256sum ffmpeg-source.tar.gz
       - name: Verify signing, package, version and native libraries
         shell: bash
