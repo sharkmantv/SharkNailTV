@@ -688,10 +688,10 @@ public class MainActivity extends Activity {
   displayStatus=text(displaySummary(),14);body.addView(displayStatus);
   LinearLayout back=row();button(back,"Reset playback defaults",this::resetVisualSettings);button(back,"Back",this::settings);body.addView(back);r.getChildAt(0).requestFocus();
  }
- int liveStartupBufferMs(){int value=prefs.getInt("live_startup_buffer_ms",250);return value==250||value==500||value==750||value==2500?value:250;}
+ int liveStartupBufferMs(){int value=prefs.getInt("live_startup_buffer_ms",250);return value==100||value==250||value==500||value==750||value==2500?value:250;}
  void liveBufferSettings(){
   if(defaultLiveEngine()){new AlertDialog.Builder(this).setTitle("Default ExoPlayer").setMessage("Stock buffer is unchanged. Select Custom to adjust Live TV startup buffer.").setPositiveButton("OK",null).show();return;}
-  int[] values={250,500,750,2500};String[] labels={"Ultra Fast (250 ms)","Fast (500 ms)","Balanced (750 ms)","IBO 4.3 buffer profile (2500 ms / 5 s recovery)"};int selected=liveStartupBufferMs()==2500?3:liveStartupBufferMs()==750?2:liveStartupBufferMs()==500?1:0;
+  int[] values={100,250,500,750,2500};String[] labels={"Experimental (100 ms)","Ultra Fast (250 ms)","Fast (500 ms)","Balanced (750 ms)","IBO 4.3 buffer profile (2500 ms / 5 s recovery)"};int selected=liveStartupBufferMs()==2500?4:liveStartupBufferMs()==750?3:liveStartupBufferMs()==500?2:liveStartupBufferMs()==100?0:1;
   new AlertDialog.Builder(this).setTitle("Live TV startup buffer (TS / M3U8)").setSingleChoiceItems(labels,selected,(d,n)->{prefs.edit().putInt("live_startup_buffer_ms",values[n]).apply();d.dismiss();playbackSettings();}).setNegativeButton("Cancel",null).show();
  }
  boolean defaultLiveEngine(){return prefs.getBoolean("default_live_engine",false);}
