@@ -315,7 +315,7 @@ jobs:
             test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
             test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
           else
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Sky Shark 5.1.27" --notes "Persistent bounded poster cache, deduplicated image downloads, corrected home logo glints and Rustynail login credit. Existing playback settings retained. Replacement launcher and header artwork not included. Signed upgrade and launcher registration verified on emulator; physical-device testing pending."
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Sky Shark 5.1.27" --notes "Persistent bounded poster cache, deduplicated image downloads, corrected home logo glints and Rustynail login credit. Fresh install profile: Custom ExoPlayer, Cronet with OkHttp if unavailable, HLS, 100 ms startup, automatic FPS and native picture output. Existing playback preferences retained. Replacement launcher and header artwork not included. Signed upgrade and launcher registration verified on emulator; physical-device testing pending."
           fi
           gh release upload "$tag" SharkNailTV.apk update.json ffmpeg-source.tar.gz --clobber
           gh release view "$tag" --json assets | jq -e --arg digest "sha256:$checksum" --argjson size "$bytes" '(.assets | length)==3 and any(.assets[]; .name=="SharkNailTV.apk" and .size==$size and .digest==$digest) and any(.assets[]; .name=="update.json" and .size>0) and any(.assets[]; .name=="ffmpeg-source.tar.gz" and .size>0)'
