@@ -77,6 +77,26 @@ jobs:
           JAVA
           javac -d "$RUNNER_TEMP/sdr-tests" app/src/main/java/com/example/xtreamtv/AccountValidity.java "$RUNNER_TEMP/AccountValidityTest.java"
           java -ea -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.AccountValidityTest
+          cat > "$RUNNER_TEMP/PosterDiskCacheTest.java" <<'JAVA'
+          package com.example.xtreamtv;
+          import java.io.File;
+          import java.nio.file.Files;
+          import java.util.Arrays;
+          final class PosterDiskCacheTest {
+           public static void main(String[] args)throws Exception{
+            File root=Files.createTempDirectory("poster-cache-test").toFile();
+            String url="https://example.invalid/poster?token=private";byte[] image={1,2,3};
+            PosterDiskCache cache=new PosterDiskCache(root);cache.write(url,image);
+            assert Arrays.equals(new PosterDiskCache(root).read(url),image);
+            cache.remove(url);assert cache.read(url)==null;
+            cache.write(url,image);cache.clear(false);assert cache.read(url)==null;
+            cache.disable();cache.write(url,image);assert cache.read(url)==null;
+            assert new PosterDiskCache(root).read(url)==null;
+           }
+          }
+          JAVA
+          javac -d "$RUNNER_TEMP/sdr-tests" app/src/main/java/com/example/xtreamtv/PosterDiskCache.java "$RUNNER_TEMP/PosterDiskCacheTest.java"
+          java -ea -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.PosterDiskCacheTest
       - name: Reuse verified FFmpeg and prepared UHD artwork
         env:
           GH_TOKEN: ${{ github.token }}
@@ -175,8 +195,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run view 46238174863 --repo "$GITHUB_REPOSITORY" --json conclusion,headSha | jq -e '.conclusion=="success" and .headSha=="cd441c6defc79f8c40f900f6ec2fe85251d5d4ae"'
-          gh run download 46238174863 --repo "$GITHUB_REPOSITORY" --name Sky-Shark-5.1.25-quick-install-verified --dir "$RUNNER_TEMP/prior520"
+          gh run view 46240924594 --repo "$GITHUB_REPOSITORY" --json conclusion,headSha | jq -e '.conclusion=="success" and .headSha=="1bdcf4a32686a92258e2a813cbce0b1809d8beda"'
+          gh run download 46240924594 --repo "$GITHUB_REPOSITORY" --name Sky-Shark-5.1.26-quick-install-verified --dir "$RUNNER_TEMP/prior520"
           (cd "$RUNNER_TEMP/prior520" && sha256sum -c quick-install-verified.sha256)
           cert=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/prior520/SharkNailTV.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           test "$cert" = '14fea534b29f1196c0a2fcb0618cde8f6391ad6e9153a941fd8c86e3cb0fca96'
@@ -195,7 +215,7 @@ jobs:
           script: |
             set -e
             adb install "$RUNNER_TEMP/prior520/SharkNailTV.apk"
-            adb shell dumpsys package com.example.xtreamtv | grep -F 'versionCode=50125 '
+            adb shell dumpsys package com.example.xtreamtv | grep -F 'versionCode=50126 '
             adb install -r SharkNailTV.apk
             adb shell dumpsys package com.example.xtreamtv | grep -F "versionCode=$VERSION_CODE "
             adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.example.xtreamtv | grep -F com.example.xtreamtv/.MainActivity
@@ -240,7 +260,7 @@ jobs:
           if-no-files-found: warn
 
   publish-approved-ota:
-    if: github.ref == 'refs/heads/quick/5.1.26'
+    if: github.ref == 'refs/heads/quick/5.1.27'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -255,16 +275,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Sky-Shark-5.1.26-quick-install-verified
+          name: Sky-Shark-5.1.27-quick-install-verified
       - name: Verify APK and prior published release
         shell: bash
         run: |
           set -euo pipefail
           sha256sum -c quick-install-verified.sha256
-          test "$(gh release view --json tagName --jq .tagName)" = v5.1.25
+          test "$(gh release view --json tagName --jq .tagName)" = v5.1.26
           mkdir -p prior
-          gh release download v5.1.25 --pattern SharkNailTV.apk --pattern ffmpeg-source.tar.gz --dir prior
-          echo '7574d6160cfda2ddae1b73b1bb87fba5b429c8d9a77da0e557dde50b99702b10  prior/SharkNailTV.apk' | sha256sum -c -
+          gh release download v5.1.26 --pattern SharkNailTV.apk --pattern ffmpeg-source.tar.gz --dir prior
+          echo '78603af3d2ae0dbadabf40ebe66cd5b8f1ac7598fc58f33702c8f6ab000a1c39  prior/SharkNailTV.apk' | sha256sum -c -
           echo '50b43dcdd3179513fa85a22712b2f24bc1621745fe6112570683c43de8880cab  prior/ffmpeg-source.tar.gz' | sha256sum -c -
           cp prior/ffmpeg-source.tar.gz .
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f -print -quit)"
@@ -274,7 +294,7 @@ jobs:
           cert=$("$tools/apksigner" verify --print-certs SharkNailTV.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           test "$cert" = '14fea534b29f1196c0a2fcb0618cde8f6391ad6e9153a941fd8c86e3cb0fca96'
           test "$cert" = "$("$tools/apksigner" verify --print-certs prior/SharkNailTV.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
-          "$tools/aapt" dump badging SharkNailTV.apk | grep -F "package: name='com.example.xtreamtv' versionCode='50126' versionName='5.1.26'"
+          "$tools/aapt" dump badging SharkNailTV.apk | grep -F "package: name='com.example.xtreamtv' versionCode='50127' versionName='5.1.27'"
           unzip -tq SharkNailTV.apk
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             unzip -p SharkNailTV.apk "lib/$abi/libffmpegJNI.so" > new-lib.so
@@ -287,7 +307,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v5.1.26
+          tag=v5.1.27
           checksum=$(sha256sum SharkNailTV.apk | cut -d' ' -f1)
           bytes=$(stat -c %s SharkNailTV.apk)
           jq -n --arg tag "$tag" --arg link "https://github.com/$GH_REPO/releases/download/$tag/SharkNailTV.apk" --arg digest "sha256:$checksum" --argjson size "$bytes" '{tag_name:$tag,assets:[{name:"SharkNailTV.apk",browser_download_url:$link,size:$size,digest:$digest}]}' > update.json
@@ -295,7 +315,7 @@ jobs:
             test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
             test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
           else
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Sky Shark 5.1.26" --notes "Experimental 100 ms startup buffer, opt-in Cronet and Android HttpEngine, improved loading shine, launcher registration, cancellable requests and tolerant catalogue preload. Default playback remains 250 ms and OkHttp. Signed upgrade and launcher registration verified on emulator; physical-device testing pending."
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Sky Shark 5.1.27" --notes "Persistent bounded poster cache, deduplicated image downloads, corrected home logo glints and Rustynail login credit. Existing playback settings retained. Replacement launcher and header artwork not included. Signed upgrade and launcher registration verified on emulator; physical-device testing pending."
           fi
           gh release upload "$tag" SharkNailTV.apk update.json ffmpeg-source.tar.gz --clobber
           gh release view "$tag" --json assets | jq -e --arg digest "sha256:$checksum" --argjson size "$bytes" '(.assets | length)==3 and any(.assets[]; .name=="SharkNailTV.apk" and .size==$size and .digest==$digest) and any(.assets[]; .name=="update.json" and .size>0) and any(.assets[]; .name=="ffmpeg-source.tar.gz" and .size>0)'
