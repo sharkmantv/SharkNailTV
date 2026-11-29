@@ -39,7 +39,7 @@ final class PremiumPlayerOverlay extends FrameLayout {
   setFocusable(false);setClickable(false);setClipChildren(false);setClipToPadding(false);
   setBackgroundColor(Color.TRANSPARENT);
   LinearLayout top=a.row();topBar=top;top.setGravity(Gravity.CENTER_VERTICAL);top.setBackground(artwork(R.drawable.design4_player_header));
-  logoView=new PlayerWordmark();logoView.setContentDescription("Sky");logoView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+  logoView=PremiumVisuals.brand(a);logoView.setContentDescription("Sky Shark");logoView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
   movieTitle=a.text(item.name,21);movieTitle.setTextColor(WHITE);movieTitle.setTypeface(a.uiMedium);movieTitle.setIncludeFontPadding(false);movieTitle.setSingleLine(true);movieTitle.setGravity(Gravity.CENTER_VERTICAL);movieTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
   top.addView(movieTitle,new LinearLayout.LayoutParams(0,-1,.48f));
   liveStatus=status(live?"LIVE":"",true);resolutionStatus=status("",false);audioStatus=status("",false);
