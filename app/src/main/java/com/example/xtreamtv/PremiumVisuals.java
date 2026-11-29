@@ -33,8 +33,31 @@ final class PremiumVisuals {
   if(atlasId!=0)fourSharks=BitmapFactory.decodeResource(c.getResources(),atlasId,o);
   a.recycle();
  }
- static Bitmap headerBrand;
- static View brand(MainActivity a){if(headerBrand==null){BitmapFactory.Options o=new BitmapFactory.Options();o.inScaled=false;headerBrand=BitmapFactory.decodeResource(a.getResources(),R.drawable.sky_shark_logo_clean,o);}ImageView v=new ImageView(a);v.setImageBitmap(headerBrand);if(v.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)((android.graphics.drawable.BitmapDrawable)v.getDrawable()).setFilterBitmap(true);v.setScaleType(ImageView.ScaleType.FIT_CENTER);v.setContentDescription("SHARK SKY");return v;}
+ // Select a prefiltered mip level at layout time; no giant bitmap or resampling on every frame.
+ static final int[] BRAND_WIDTHS={120,240,480,960,1920,3840};
+ static final android.util.LruCache<Integer,Bitmap> headerCache=new android.util.LruCache<Integer,Bitmap>(8*1024*1024){@Override protected int sizeOf(Integer k,Bitmap b){return b.getAllocationByteCount();}};
+ static View brand(MainActivity a){return new HeaderBrandView(a);}
+ static final class HeaderBrandView extends ImageView{
+  int level;
+  HeaderBrandView(Context c){super(c);setScaleType(ScaleType.FIT_CENTER);setContentDescription("Sky Shark");}
+  @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+   super.onSizeChanged(w,h,oldw,oldh);
+   int width=Math.min(w-getPaddingLeft()-getPaddingRight(),3*(h-getPaddingTop()-getPaddingBottom()));
+   if(width<=0)return;
+   int selected=3840;for(int candidate:BRAND_WIDTHS){if(candidate>=width){selected=candidate;break;}}
+   if(selected==level)return;
+   Bitmap bitmap=headerCache.get(selected);
+   if(bitmap==null){
+    int id=selected==3840?R.drawable.sky_shark_logo_clean:getResources().getIdentifier("sky_shark_header_"+selected,"drawable",getContext().getPackageName());
+    if(id==0)id=R.drawable.sky_shark_logo_clean;
+    BitmapFactory.Options options=new BitmapFactory.Options();options.inScaled=false;
+    bitmap=BitmapFactory.decodeResource(getResources(),id,options);if(bitmap==null)return;
+    bitmap.setHasMipMap(true);headerCache.put(selected,bitmap);
+   }
+   level=selected;setImageBitmap(bitmap);
+   if(getDrawable() instanceof android.graphics.drawable.BitmapDrawable)((android.graphics.drawable.BitmapDrawable)getDrawable()).setFilterBitmap(true);
+  }
+ }
  static final class Backdrop extends Drawable{
   final Paint p=new Paint(3);final boolean withHero;
   Backdrop(boolean h){withHero=h;}
