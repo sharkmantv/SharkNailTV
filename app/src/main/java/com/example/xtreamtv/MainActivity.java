@@ -609,13 +609,72 @@ public class MainActivity extends Activity {
  }
  // Equivalent in scope to Android Clear cache, not Clear data.
  boolean maintenanceBusy=false;
+ static final long SMART_CLEAN_INTERVAL=60L*60*1000, SMART_CLEAN_RETRY=60L*1000;
+ final ExecutorService maintenanceIo=Executors.newSingleThreadExecutor(backgroundWorkers("SharkSmartCleaner"));
+ long lastSmartCleanAt=SystemClock.elapsedRealtime();
+ boolean smartCleanupRunning=false;
+ boolean autoSmartClean(){return prefs!=null&&prefs.getBoolean("auto_smart_clean",true);}
+ final Runnable hourlySmartClean=()->runSmartCleanup(false);
+ void scheduleSmartCleanup(){
+  ui.removeCallbacks(hourlySmartClean);
+  if(stopped||isFinishing()||isDestroyed()||!autoSmartClean())return;
+  long remaining=SMART_CLEAN_INTERVAL-(SystemClock.elapsedRealtime()-lastSmartCleanAt);
+  ui.postDelayed(hourlySmartClean,smartCleanupRunning?Math.max(SMART_CLEAN_RETRY,remaining):Math.max(0L,remaining));
+ }
+ void runSmartCleanup(boolean manual){
+  if(!manual&&!autoSmartClean())return;
+  if(stopped||isFinishing()||isDestroyed())return;
+  if(maintenanceBusy||smartCleanupRunning||updateBusy||startupLogin||loginJob!=null){
+   if(manual)msg("Finish the current operation first.");
+   else {ui.removeCallbacks(hourlySmartClean);ui.postDelayed(hourlySmartClean,SMART_CLEAN_RETRY);}
+   return;
+  }
+  smartCleanupRunning=true;
+  final boolean trimPosters=(!page.equals("Movies")&&!page.equals("Series"))&&posterIo.getActiveCount()==0&&posterIo.getQueue().isEmpty();
+  final boolean pruneDisk=trimPosters&&player==null&&nativeVideo==null;
+  maintenanceIo.execute(()->{
+   boolean success=false;
+   try{
+    long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+    synchronized(catalogueLock){
+     for(Map.Entry<String,CatalogueEntry> e:catalogue.snapshot().entrySet()){
+      long ttl=e.getKey().startsWith("cats:")?CATEGORY_TTL:STREAM_TTL;
+      if(now-e.getValue().created>=ttl)catalogue.remove(e.getKey());
+     }
+    }
+    synchronized(guideCache){
+     for(Map.Entry<String,GuideData> e:guideCache.snapshot().entrySet())
+      if(wall-e.getValue().fetched>=10L*60*1000)guideCache.remove(e.getKey());
+    }
+    io.purge();epgIo.purge();rowGuideIo.purge();posterIo.purge();
+    if(trimPosters&&posterIo.getActiveCount()==0&&posterIo.getQueue().isEmpty())posterCache.trimToSize(12*1024*1024);
+    if(pruneDisk&&posterIo.getActiveCount()==0&&posterIo.getQueue().isEmpty()&&posterDisk!=null)posterDisk.pruneExpired();
+    success=true;
+    android.util.Log.i("SharkCleaner","Smart maintenance completed without resetting playback or UI");
+   }catch(RuntimeException ex){android.util.Log.w("SharkCleaner","Smart maintenance skipped",ex);}
+   finally{
+    final boolean completed=success;
+    ui.post(()->{
+     smartCleanupRunning=false;
+     if(isFinishing()||isDestroyed())return;
+     if(completed)lastSmartCleanAt=SystemClock.elapsedRealtime();
+     else lastSmartCleanAt=SystemClock.elapsedRealtime()-SMART_CLEAN_INTERVAL+SMART_CLEAN_RETRY;
+     if(manual&&!stopped)msg(completed?"Smart cleanup complete. Login and playback preserved.":"Smart cleanup will be retried.");
+     scheduleSmartCleanup();
+    });
+   }
+  });
+ }
  void maintenance(){
   new AlertDialog.Builder(this).setTitle("Cleaner")
-   .setItems(new String[]{"Clear app cache","Reset playback & display (optional)"},(d,n)->{if(n==0)confirmCacheClean();else resetVisualSettings();})
+   .setItems(new String[]{"Auto smart clean: "+(autoSmartClean()?"On · every hour":"Off"),"Smart clean now (no restart)","Deep clear app cache (restarts app)","Reset playback & display (optional)"},(d,n)->{
+    if(n==0){prefs.edit().putBoolean("auto_smart_clean",!autoSmartClean()).apply();lastSmartCleanAt=SystemClock.elapsedRealtime();scheduleSmartCleanup();maintenance();}
+    else if(n==1)runSmartCleanup(true);else if(n==2)confirmCacheClean();else resetVisualSettings();
+   })
    .setNegativeButton("Cancel",null).show();
  }
  void confirmCacheClean(){
-  if(updateBusy||maintenanceBusy){msg("Finish the current operation first.");return;}
+  if(updateBusy||maintenanceBusy||smartCleanupRunning){msg("Finish the current operation first.");return;}
   new AlertDialog.Builder(this).setTitle("Clear app cache?")
    .setMessage("Remove temporary files, poster RAM cache, guide and catalogue cache, and unfinished updates. Login, favourites, settings and completed updates stay saved.")
    .setNegativeButton("Cancel",null).setPositiveButton("Clear cache",(d,n)->cleanAppCache()).show();
@@ -647,7 +706,7 @@ public class MainActivity extends Activity {
   }catch(Exception ex){result.failed++;}
  }
  void cleanAppCache(){
-  if(updateBusy||maintenanceBusy)return;
+  if(updateBusy||maintenanceBusy||smartCleanupRunning)return;
   maintenanceBusy=true;
   screenToken++;loadToken++;epgToken++;guideRequest++;
   clearGuideFocus();release();
@@ -1740,9 +1799,9 @@ public class MainActivity extends Activity {
   android.util.Log.i("SharkPlayback","Live preview: same player, output target ready for preview");return true;
  }
  @Override public void onBackPressed(){if(startupLogin){cancelLogin();if(updateText!=null){login("Home");return;}login("Home");confirmExit();return;}if(full){if(exitLiveFullscreen())return;Item resumePreview=page.equals("Live TV")?playbackItem:null;release();browser(true);if(resumePreview!=null&&preview!=null){selected=resumePreview;attach(preview,resumePreview,false);loadEpg(resumePreview);}return;}if(page.equals("Series")&&!seriesId.isEmpty()){seriesId="";loadItems();return;}if(!page.equals("Home")){home();return;}super.onBackPressed();}
- @Override protected void onStart(){super.onStart();stopped=false;if(regionalGuide!=null)regionalGuide.setBusy(full);if(resumeExo!=null&&resumeExo==player){resumeExo=null;applyDisplayMode();player.play();if(autoRefresh()&&refreshInCurrentView())scheduleRefreshMatch(player,frameRateSample,0);}if(liveHealthWatch!=null){if(playbackProbe!=null)playbackProbe.health.reset();stopLiveHealth();ui.postDelayed(liveHealthWatch,2000);}ui.removeCallbacks(tickRows);if(page.equals("Live TV"))ui.postDelayed(tickRows,60000);if(page.equals("Live TV")&&!full&&highlightedGuideItem!=null&&epg!=null)loadEpg(highlightedGuideItem);}
- @Override protected void onStop(){suspendPreviewGuide();ui.removeCallbacks(tickRows);stopped=true;if(regionalGuide!=null)regionalGuide.setBusy(true);resumeExo=player!=null&&player.getPlayWhenReady()&&player.getPlayerError()==null&&player.getPlaybackState()!=Player.STATE_ENDED?player:null;stopLiveHealth();if(playbackProbe!=null)playbackProbe.health.reset();cancelDecoderTasks();clearRefreshMatch(true);if(premiumPlayer!=null)premiumPlayer.hide();super.onStop();if(player!=null)player.pause();if(nativeVideo!=null){nativeVideo.pause();if(premiumPlayer!=null)premiumPlayer.nativeEnded();}}
- @Override protected void onDestroy(){cancelLogin();if(regionalGuide!=null)regionalGuide.close();screenToken++;loadToken++;epgToken++;guideRequest++;if(guideDialog!=null&&guideDialog.isShowing())guideDialog.dismiss();release();detachCatalogueViews();if(catalogueJob!=null)catalogueJob.cancel(true);cancelPreviewGuideJob();cancelFullGuideJob();io.shutdownNow();epgIo.shutdownNow();rowGuideIo.shutdownNow();updateIo.shutdownNow();posterIo.shutdownNow();posterCache.evictAll();posterUrls.evictAll();invalidateGuideCache();clearCatalogue();PremiumMockupHome.trimArtwork();ui.removeCallbacksAndMessages(null);super.onDestroy();}
+ @Override protected void onStart(){super.onStart();stopped=false;scheduleSmartCleanup();if(regionalGuide!=null)regionalGuide.setBusy(full);if(resumeExo!=null&&resumeExo==player){resumeExo=null;applyDisplayMode();player.play();if(autoRefresh()&&refreshInCurrentView())scheduleRefreshMatch(player,frameRateSample,0);}if(liveHealthWatch!=null){if(playbackProbe!=null)playbackProbe.health.reset();stopLiveHealth();ui.postDelayed(liveHealthWatch,2000);}ui.removeCallbacks(tickRows);if(page.equals("Live TV"))ui.postDelayed(tickRows,60000);if(page.equals("Live TV")&&!full&&highlightedGuideItem!=null&&epg!=null)loadEpg(highlightedGuideItem);}
+ @Override protected void onStop(){ui.removeCallbacks(hourlySmartClean);suspendPreviewGuide();ui.removeCallbacks(tickRows);stopped=true;if(regionalGuide!=null)regionalGuide.setBusy(true);resumeExo=player!=null&&player.getPlayWhenReady()&&player.getPlayerError()==null&&player.getPlaybackState()!=Player.STATE_ENDED?player:null;stopLiveHealth();if(playbackProbe!=null)playbackProbe.health.reset();cancelDecoderTasks();clearRefreshMatch(true);if(premiumPlayer!=null)premiumPlayer.hide();super.onStop();if(player!=null)player.pause();if(nativeVideo!=null){nativeVideo.pause();if(premiumPlayer!=null)premiumPlayer.nativeEnded();}}
+ @Override protected void onDestroy(){ui.removeCallbacks(hourlySmartClean);maintenanceIo.shutdownNow();cancelLogin();if(regionalGuide!=null)regionalGuide.close();screenToken++;loadToken++;epgToken++;guideRequest++;if(guideDialog!=null&&guideDialog.isShowing())guideDialog.dismiss();release();detachCatalogueViews();if(catalogueJob!=null)catalogueJob.cancel(true);cancelPreviewGuideJob();cancelFullGuideJob();io.shutdownNow();epgIo.shutdownNow();rowGuideIo.shutdownNow();updateIo.shutdownNow();posterIo.shutdownNow();posterCache.evictAll();posterUrls.evictAll();invalidateGuideCache();clearCatalogue();PremiumMockupHome.trimArtwork();ui.removeCallbacksAndMessages(null);super.onDestroy();}
  final ExecutorService updateIo=Executors.newSingleThreadExecutor();
  boolean updateBusy=false;
  volatile int updateProgress=0;

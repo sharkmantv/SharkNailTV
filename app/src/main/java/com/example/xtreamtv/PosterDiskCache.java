@@ -38,5 +38,6 @@ final class PosterDiskCache {
  }
  synchronized void disable(){disabled=true;}
  synchronized void clear(boolean stop){disabled=stop;File[] files=dir.listFiles();if(files!=null)for(File f:files)if(f.isFile())f.delete();}
+ synchronized void pruneExpired(){if(disabled)return;File[] files=dir.listFiles((d,n)->n.endsWith(".img"));if(files!=null){long now=System.currentTimeMillis();for(File f:files)if(now-f.lastModified()>MAX_AGE)f.delete();}trim();}
  private void trim(){File[] files=dir.listFiles((d,n)->n.endsWith(".img"));if(files==null)return;long size=0;for(File f:files)size+=f.length();if(size<=MAX_BYTES)return;Arrays.sort(files,Comparator.comparingLong(File::lastModified));for(File f:files){if(size<=MAX_BYTES)break;long n=f.length();if(f.delete())size-=n;}}
 }
