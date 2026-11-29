@@ -410,28 +410,37 @@ public class MainActivity extends Activity {
    form.progress(5,"Checking subscription…");int token=screenToken;String key=tmdbKey();
    loginJob=io.submit(()->{try{
     String endpoint=host+"/player_api.php?username="+enc(name)+"&password="+enc(pw);
-    JSONObject j=new JSONObject(readProvider(LOGIN_HTTP,endpoint,"SharkSky/5.0",262144));JSONObject info=j.optJSONObject("user_info");
+    JSONObject j=new JSONObject(get(endpoint));JSONObject info=j.optJSONObject("user_info");
     String rejected=AccountValidity.rejection(info==null?0:info.optInt("auth",0),info==null?"":info.optString("status",""),info==null?"":info.optString("exp_date",""),System.currentTimeMillis()/1000L);
     if(rejected!=null){ui.post(()->{if(token==screenToken&&!isFinishing()&&!isDestroyed()){loginJob=null;form.finishLoading(rejected);}});return;}
     Map<String,List<Item>> staged=new LinkedHashMap<>();String[] types={"live","vod","series"},names={"Live TV","Movies","Series"};
+    boolean incomplete=false;long deadline=SystemClock.elapsedRealtime()+18000;
+    OkHttpClient preloader=LOGIN_HTTP.newBuilder().connectTimeout(3,TimeUnit.SECONDS).readTimeout(5,TimeUnit.SECONDS).callTimeout(6,TimeUnit.SECONDS).build();
     for(int n=0;n<types.length;n++){
      if(Thread.currentThread().isInterrupted())return;
+     if(SystemClock.elapsedRealtime()>deadline){incomplete=true;break;}
      String k=types[n];loginProgress(form,token,15+n*23,"Loading "+names[n]+" categories…");
-     staged.put("cats:"+k,parse(new JSONArray(readProvider(LOGIN_HTTP,endpoint+"&action=get_"+k+"_categories","SharkSky/5.0",48*1024*1024)),"category_id","category_name"));
+     try{staged.put("cats:"+k,parse(new JSONArray(readProvider(preloader,endpoint+"&action=get_"+k+"_categories","SharkSky/5.0",48*1024*1024)),"category_id","category_name"));}catch(Exception failure){incomplete=true;}
+     if(Thread.currentThread().isInterrupted())return;
+     if(SystemClock.elapsedRealtime()>deadline){incomplete=true;break;}
      loginProgress(form,token,25+n*23,"Loading "+names[n]+"…");
-     staged.put("items:"+k+":",parse(new JSONArray(readProvider(LOGIN_HTTP,endpoint+"&action="+(k.equals("series")?"get_series":"get_"+k+"_streams"),"SharkSky/5.0",48*1024*1024)),k.equals("series")?"series_id":"stream_id","name"));
+     try{List<Item> loaded=parse(new JSONArray(readProvider(preloader,endpoint+"&action="+(k.equals("series")?"get_series":"get_"+k+"_streams"),"SharkSky/5.0",48*1024*1024)),k.equals("series")?"series_id":"stream_id","name");if(loaded.size()<=12000)staged.put("items:"+k+":",loaded);else incomplete=true;}catch(Exception failure){incomplete=true;}
     }
-    loginProgress(form,token,87,"Preparing movie and series posters…");warmLoginPosters(staged.get("items:vod:"),staged.get("items:series:"),key);
+    loginProgress(form,token,87,"Preparing movie and series posters…");
+    List<Item> mv=staged.get("items:vod:"),tv=staged.get("items:series:");
+    if(mv!=null||tv!=null)warmLoginPosters(mv==null?Collections.emptyList():mv,tv==null?Collections.emptyList():tv,key);
     if(Thread.currentThread().isInterrupted())return;
+    final boolean partial=incomplete;
     JSONObject si=j.optJSONObject("server_info");String zone=si==null?"":si.optString("timezone","");
     ui.post(()->{if(token!=screenToken||isFinishing()||isDestroyed())return;
      loginJob=null;startupLogin=false;server=host;user=name;pass=pw;clearCatalogue();invalidateGuideCache();
      synchronized(catalogueLock){for(Map.Entry<String,List<Item>> entry:staged.entrySet())if(entry.getValue().size()<=12000)catalogue.put(entry.getKey(),new CatalogueEntry(entry.getValue()));}
      if(!ProviderCredentialStore.save(prefs,host,name,pw,zone))Toast.makeText(this,"Login successful. Secure storage unavailable; sign in again next launch.",Toast.LENGTH_LONG).show();
-     form.progress(100,"Playlist ready");form.finishLoading("Playlist ready");
+     form.progress(100,"Login successful");form.finishLoading("Login successful");
      if(next.equals("Settings"))settings();else if(next.equals("Home"))home();else open(next);
+     if(partial)Toast.makeText(this,"Signed in. Remaining content will load when opened.",Toast.LENGTH_LONG).show();
     });
-   }catch(Exception e){ui.post(()->{if(token==screenToken&&!isFinishing()&&!isDestroyed()){loginJob=null;form.finishLoading("Unable to load playlist. Check connection and retry.");}});}});
+   }catch(Exception e){ui.post(()->{if(token==screenToken&&!isFinishing()&&!isDestroyed()){loginJob=null;form.finishLoading("Unable to verify account. Check provider connection and retry.");}});}});
   });
   form.back.setOnClickListener(v->{form.hideKeyboard();cancelLogin();if(startupLogin){login("Home");confirmExit();}else home();});
   form.update.setOnClickListener(v->{form.hideKeyboard();cancelLogin();update();});
