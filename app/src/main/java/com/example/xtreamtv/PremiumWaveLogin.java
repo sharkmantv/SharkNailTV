@@ -17,9 +17,8 @@ final class PremiumWaveLogin {
  final EditText server,user,password;
  final TextView submit,status;
  final TextView back,update;
- final ImageView logo;
+ final ShiningLogo logo;
  final ProgressBar loader;
- android.animation.ValueAnimator pulse;
  boolean loading=false;
  final MainActivity activity;
  static final int WHITE=0xfff7faff, MUTED=0xffc4d6f4;
@@ -74,7 +73,7 @@ final class PremiumWaveLogin {
   activity=a;a.body.removeAllViews();a.body.setPadding(0,0,0,0);a.body.setBackground(new Backdrop());
   ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);scroll.setFocusable(false);scroll.setClipToPadding(false);a.body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
   Layout layout=new Layout(a);scroll.addView(layout,new ScrollView.LayoutParams(-1,-2));
-  logo=new ImageView(a);logo.setImageResource(R.drawable.sky_shark_home_brand);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setContentDescription("Sky Shark");layout.place(logo,62,62,265,88,0);
+  logo=new ShiningLogo(a);logo.setImageResource(R.drawable.sky_shark_home_brand);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setContentDescription("Sky Shark");layout.place(logo,62,62,265,88,0);
   View accent=new View(a);accent.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xffffce5b,0xffff6a20}));layout.place(accent,60,236,4,91,0);
   layout.place(label("Premium IPTV Streaming",true,Gravity.CENTER_VERTICAL),78,231,540,46,32);
   TextView description=label("Turn your TV into a premium entertainment hub.\nEnjoy live TV, movies and series in one place.",false,Gravity.TOP);description.setTextColor(MUTED);layout.place(description,78,281,560,58,20);
@@ -105,10 +104,30 @@ final class PremiumWaveLogin {
   a.body.post(()->{if(server.isAttachedToWindow())server.requestFocus();});
  }
  void progress(int value,String message){
-  loading=true;status.setText(message+"  "+value+"%");loader.setVisibility(View.VISIBLE);loader.setProgress(value);submit.setEnabled(false);server.setEnabled(false);user.setEnabled(false);password.setEnabled(false);
-  if(pulse==null&&PremiumMockupHome.animations()){pulse=android.animation.ValueAnimator.ofFloat(0f,1f);pulse.setDuration(950);pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);pulse.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());pulse.addUpdateListener(anim->{float f=(Float)anim.getAnimatedValue();logo.setAlpha(.78f+.22f*f);logo.setScaleX(1f+.045f*f);logo.setScaleY(1f+.045f*f);});pulse.start();}
+  loading=true;status.setText(message+"  "+value+"%");loader.setVisibility(View.VISIBLE);loader.setProgress(value);submit.setText("Loading playlist…");submit.setEnabled(false);server.setEnabled(false);user.setEnabled(false);password.setEnabled(false);
+  logo.setLoading(true);
  }
- void stopPulse(){if(pulse!=null){pulse.cancel();pulse=null;}logo.setAlpha(1f);logo.setScaleX(1f);logo.setScaleY(1f);}
- void finishLoading(String message){loading=false;stopPulse();loader.setVisibility(View.INVISIBLE);submit.setEnabled(true);server.setEnabled(true);user.setEnabled(true);password.setEnabled(true);status.setText(message);}
+ void stopPulse(){logo.setLoading(false);}
+ static final class ShiningLogo extends ImageView{
+  final Paint shine=new Paint(Paint.ANTI_ALIAS_FLAG);
+  final PorterDuffXfermode mask=new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP);
+  boolean busy;
+  long start;
+  ShiningLogo(Context c){super(c);}
+  void setLoading(boolean value){if(busy==value)return;busy=value;start=android.os.SystemClock.uptimeMillis();invalidate();}
+  @Override protected void onDraw(Canvas c){
+   if(!busy){super.onDraw(c);return;}
+   float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
+   int save=c.saveLayer(0,0,w,h,null);super.onDraw(c);
+   float phase=((android.os.SystemClock.uptimeMillis()-start)%1700L)/1700f;
+   float x=-w*.35f+phase*w*1.7f,band=Math.max(1,w*.18f);
+   shine.setShader(new LinearGradient(x-band,0,x+band,h*.35f,new int[]{0x00ffffff,0x40d9f6ff,0xb5ffffff,0x60ffdf97,0x00ffffff},new float[]{0,.3f,.5f,.7f,1},Shader.TileMode.CLAMP));
+   shine.setXfermode(mask);c.drawRect(0,0,w,h,shine);shine.setXfermode(null);shine.setShader(null);c.restoreToCount(save);
+   if(isShown()&&isAttachedToWindow()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(33);
+  }
+  @Override protected void onVisibilityChanged(View v,int visibility){super.onVisibilityChanged(v,visibility);if(busy&&isShown())invalidate();}
+  @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(busy&&visibility==VISIBLE)invalidate();}
+ }
+ void finishLoading(String message){loading=false;stopPulse();loader.setVisibility(View.INVISIBLE);submit.setText("Load playlist");submit.setEnabled(true);server.setEnabled(true);user.setEnabled(true);password.setEnabled(true);status.setText(message);}
  void hideKeyboard(){InputMethodManager manager=(InputMethodManager)activity.getSystemService(Context.INPUT_METHOD_SERVICE);if(manager!=null)manager.hideSoftInputFromWindow(server.getWindowToken(),0);}
 }
