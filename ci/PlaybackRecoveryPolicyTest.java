@@ -12,6 +12,8 @@ public final class PlaybackRecoveryPolicyTest {
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("m3u8"),"ts","HLS to TS");
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("ts"),"m3u8","TS to HLS");
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("mp4"),null,"VOD extension excluded");
+  eq(PlaybackRecoveryPolicy.sdrPathForRetry(true),0,"Force SDR preserved after retry");
+  eq(PlaybackRecoveryPolicy.sdrPathForRetry(false),-1,"native mode preserved after retry");
   yes(PlaybackRecoveryPolicy.isNetworkFailure(2001),"connection failure recognized");
   yes(PlaybackRecoveryPolicy.isNetworkFailure(2002),"timeout recognized");
   yes(!PlaybackRecoveryPolicy.isNetworkFailure(2004),"HTTP status is not transport failure");

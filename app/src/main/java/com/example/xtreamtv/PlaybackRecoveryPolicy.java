@@ -4,6 +4,8 @@ package com.example.xtreamtv;
 final class PlaybackRecoveryPolicy {
  private PlaybackRecoveryPolicy(){}
 
+ static int sdrPathForRetry(boolean forceSdr){return forceSdr?0:-1;}
+
  static boolean isNetworkFailure(int errorCode){
   return errorCode==2001||errorCode==2002; // Media3 connection failed / timed out.
  }
