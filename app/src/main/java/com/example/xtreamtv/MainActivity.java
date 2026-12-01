@@ -324,7 +324,8 @@ public class MainActivity extends Activity {
  ImageView art(int res){ImageView v=new ImageView(this);v.setImageResource(res);v.setScaleType(ImageView.ScaleType.FIT_CENTER);return v;}
  void cancelDecoderTasks(){if(decoderWatch!=null){ui.removeCallbacks(decoderWatch);decoderWatch=null;}if(decoderRetry!=null){ui.removeCallbacks(decoderRetry);decoderRetry=null;}}
  void stopLiveHealth(){if(liveHealthWatch!=null)ui.removeCallbacks(liveHealthWatch);}
- void release(){recordStablePlayback();keepScreenOn(false);stopLiveHealth();liveHealthWatch=null;resumeExo=null;cancelDecoderTasks();detachStreamListeners();epgQuietUntil=0;clearRefreshMatch(true);playbackProbe=null;removeRangeButton();playbackItem=null;if(preview!=null&&livePreviewLayout!=null)preview.removeOnLayoutChangeListener(livePreviewLayout);livePreviewLayout=null;
+ void release(){release(true);}
+ void release(boolean restoreRefresh){recordStablePlayback();keepScreenOn(false);stopLiveHealth();liveHealthWatch=null;resumeExo=null;cancelDecoderTasks();detachStreamListeners();epgQuietUntil=0;clearRefreshMatch(restoreRefresh);playbackProbe=null;removeRangeButton();playbackItem=null;if(preview!=null&&livePreviewLayout!=null)preview.removeOnLayoutChangeListener(livePreviewLayout);livePreviewLayout=null;
   if(liveSurfaceHost!=null&&full&&body!=null){body.setDescendantFocusability(liveBodyFocusMode);body.setImportantForAccessibility(liveBodyAccessibility);}
   liveReturnFocus=null;liveReturnStatus=null;activeStreamId="";if(nativeWatch!=null){ui.removeCallbacks(nativeWatch);nativeWatch=null;}nativeMedia=null;if(nativeVideo!=null){VideoView n=nativeVideo;nativeVideo=null;n.setOnPreparedListener(null);n.setOnInfoListener(null);n.setOnErrorListener(null);n.setOnCompletionListener(null);n.stopPlayback();}if(video!=null){video.setPlayer(null);video=null;}if(player!=null){ExoPlayer p=player;player=null;p.release();}
   if(liveSurfaceHost!=null){ViewGroup parent=(ViewGroup)liveSurfaceHost.getParent();if(parent!=null)parent.removeView(liveSurfaceHost);liveSurfaceHost=null;if(preview!=null&&preview.getForeground()==null)preview.setForeground(previewPulse());}activeDecoder="";activeDecoderKind="Unknown";}
@@ -882,7 +883,7 @@ public class MainActivity extends Activity {
    if(matchedWindow&&attrs.preferredDisplayModeId!=current.getModeId()){attrs.preferredDisplayModeId=current.getModeId();attrs.preferredRefreshRate=0f;try{getWindow().setAttributes(attrs);}catch(RuntimeException ignored){}}
    requestedHz=current.getRefreshRate();refreshRequest="Already compatible";
   }else{
-   if(matchedWindow){matchedWindow=false;applyDisplayMode();}
+   // If this TV exposes no matching mode for the new channel, keep the current mode rather than bouncing to default.
    View surfaceView=video==null?null:video.getVideoSurfaceView();android.view.Surface surface=null;boolean owned=false;
    if(Build.VERSION.SDK_INT>=30){
     if(surfaceView instanceof android.view.SurfaceView)surface=((android.view.SurfaceView)surfaceView).getHolder().getSurface();
@@ -1346,10 +1347,11 @@ public class MainActivity extends Activity {
  void attachExo(FrameLayout host,Item i,boolean fullscreen,int attempt,long position,boolean cachedFirst,int sdrPath){attachExo(host,i,fullscreen,attempt,position,cachedFirst,sdrPath,i);}
  void attachExo(FrameLayout host,Item i,boolean fullscreen,int attempt,long position,boolean cachedFirst,int sdrPath,Item sourceItem){
   long started=android.os.SystemClock.elapsedRealtime();
-  // Recreate the player for each new channel. 5.0.49/50 reuse did not pass the first-frame regression test.
-  release();
+  // Recreate the player for each new channel. Keep the already-matched Live TV display mode during handover.
+  boolean preserveLiveRefresh=RefreshMatch.preserveWindowMatch(page.equals("Live TV"),autoRefresh(),matchedWindow);
+  release(!preserveLiveRefresh);
   final boolean stock=defaultLiveEngine();
-  applyDisplayMode();
+  if(!preserveLiveRefresh)applyDisplayMode();
   startupBeginMs=started;startupFirstMs=startupLoadMs=startupDecoderMs=startupDecoderCostMs=startupReadyMs=-1;droppedVideoFrames=0;host.removeAllViews();activeSdrPath=sdrPath;playbackDiagnostics="Waiting for first video frame";
   // Restore the better-performing texture compositor for forced SDR preview only.
   PlayerView v=createPlaybackView(host,!fullscreen&&!stock&&sdrPath==0&&page.equals("Live TV"));
