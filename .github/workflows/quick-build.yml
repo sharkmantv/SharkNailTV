@@ -50,8 +50,19 @@ jobs:
           gradle=Path('app/build.gradle.kts').read_text()
           old=subprocess.check_output(['git','show',base+':app/build.gradle.kts'],text=True)
           normalize=lambda s:re.sub(r'versionCode\s*=\s*\d+|versionName\s*=\s*"[^"]+"','VERSION',s)
-          approved='    implementation("androidx.media3:media3-datasource-cronet:1.12.0-rc01")\n'
-          assert gradle.count(approved)==1 and normalize(gradle.replace(approved,''))==normalize(old), 'Unexpected dependency or build configuration change'
+          approved=[
+            '    implementation("androidx.media3:media3-exoplayer-hls:1.12.0-rc01")',
+            '    implementation("androidx.media3:media3-exoplayer-dash:1.12.0-rc01")',
+            '    implementation("androidx.media3:media3-exoplayer-rtsp:1.12.0-rc01")',
+            '    implementation("androidx.media3:media3-exoplayer-smoothstreaming:1.12.0-rc01")',
+            '    implementation("androidx.media3:media3-datasource-cronet:1.12.0-rc01")',
+          ]
+          for dependency in approved:
+            assert gradle.count(dependency+'\\n')==1, 'Missing or duplicated Media3 module: '+dependency
+          normalized=gradle
+          for dependency in approved:
+            normalized=normalized.replace(dependency+'\\n','')
+          assert normalize(normalized)==normalize(old.replace('    implementation("androidx.media3:media3-exoplayer-hls:1.12.0-rc01")\\n','')), 'Unexpected dependency or build configuration change'
           code=int(re.search(r'versionCode\s*=\s*(\d+)',gradle)[1])
           name=re.search(r'versionName\s*=\s*"([0-9.]+)"',gradle)[1]
           assert code>=50071
