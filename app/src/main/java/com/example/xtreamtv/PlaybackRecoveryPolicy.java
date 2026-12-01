@@ -9,7 +9,7 @@ final class PlaybackRecoveryPolicy {
   return null;
  }
  static String defaultLiveFormat(String saved){
-  if("auto".equalsIgnoreCase(saved))return "auto";
+  if(saved==null||saved.isEmpty()||"auto".equalsIgnoreCase(saved))return "auto";
   if("ts".equalsIgnoreCase(saved))return "ts";
   if("mpd".equalsIgnoreCase(saved))return "mpd";
   return "m3u8";
