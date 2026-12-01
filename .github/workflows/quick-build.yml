@@ -1,7 +1,7 @@
-name: Sky Shark quick signed test build (5.1.40 complete audit candidate)
+name: Sky Shark quick signed test build (5.1.41 refresh handover fix)
 on:
   push:
-    branches: ['quick/5.1.36', 'quick/5.1.37', 'quick/5.1.38', 'quick/5.1.39', 'quick/5.1.40']
+    branches: ['quick/5.1.36', 'quick/5.1.37', 'quick/5.1.38', 'quick/5.1.39', 'quick/5.1.40', 'quick/5.1.41']
     paths:
       - 'app/src/main/java/**'
       - 'app/build.gradle.kts'
