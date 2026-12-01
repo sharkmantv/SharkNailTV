@@ -31,8 +31,8 @@ final class PlaybackRecoveryPolicy {
   return parserFailure||httpStatus==415;
  }
 
- static boolean canRetryNetwork(boolean live,boolean stockEngine,boolean playing,int attempts,String alternative){
-  return live&&!stockEngine&&playing&&attempts<1&&alternative!=null&&!alternative.isEmpty();
+ static boolean canRetryNetwork(boolean playbackVisible,boolean stockEngine,boolean playing,int attempts,String alternative){
+  return playbackVisible&&!stockEngine&&playing&&attempts<1&&alternative!=null&&!alternative.isEmpty();
  }
 
  static boolean canRetryFormat(boolean live,boolean playing,int attempts,String alternative){
