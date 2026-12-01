@@ -4,6 +4,7 @@ final class RefreshMatch {
  static boolean valid(float fps){return Float.isFinite(fps)&&fps>=10f&&fps<=144f;}
  static boolean activeLiveView(boolean live,boolean full,boolean previewAttached,boolean playerAttached,boolean stopped){return live&&!stopped&&playerAttached&&(full||previewAttached);}
  static boolean preserveWindowMatch(boolean live,boolean autoRefresh,boolean matchedWindow){return live&&autoRefresh&&matchedWindow;}
+ static boolean allowSurfaceHint(boolean fullscreen){return fullscreen;}
  static double error(float hz,float fps){
   if(!valid(fps)||!Float.isFinite(hz)||hz<=0)return Double.POSITIVE_INFINITY;
   double ratio=(double)hz/fps;long multiple=Math.round(ratio);
