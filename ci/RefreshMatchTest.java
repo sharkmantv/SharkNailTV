@@ -15,6 +15,12 @@ public final class RefreshMatchTest {
   eq(RefreshMatch.select(60,Float.NaN,modes),-1,"unknown FPS");
   yes(RefreshMatch.compatible(60,29.97f)&&!RefreshMatch.exact(60,29.97f),"nominal fallback distinct from exact");
   yes(!RefreshMatch.compatible(60,24),"3:2 is not integer");
-  System.out.println("PASS: automatic refresh policy, UK/US, fractional FPS, existing match and unsupported modes");
+  yes(RefreshMatch.activeLiveView(true,false,true,true,false),"preview refresh active");
+  yes(RefreshMatch.activeLiveView(true,true,false,true,false),"fullscreen refresh active");
+  yes(!RefreshMatch.activeLiveView(false,false,true,true,false),"non-live page excluded");
+  yes(!RefreshMatch.activeLiveView(true,false,false,true,false),"detached preview excluded");
+  yes(!RefreshMatch.activeLiveView(true,false,true,false,false),"missing player excluded");
+  yes(!RefreshMatch.activeLiveView(true,true,false,true,true),"stopped activity excluded");
+  System.out.println("PASS: refresh matching and Live TV preview/fullscreen scope, UK/US, fractional FPS and unsupported modes");
  }
 }
