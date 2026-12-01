@@ -15,6 +15,10 @@ public final class RefreshMatchTest {
   eq(RefreshMatch.select(60,Float.NaN,modes),-1,"unknown FPS");
   yes(RefreshMatch.compatible(60,29.97f)&&!RefreshMatch.exact(60,29.97f),"nominal fallback distinct from exact");
   yes(!RefreshMatch.compatible(60,24),"3:2 is not integer");
+  yes(RefreshMatch.preserveWindowMatch(true,true,true),"keep matched refresh while changing Live TV channel");
+  yes(!RefreshMatch.preserveWindowMatch(true,true,false),"no previous match to preserve");
+  yes(!RefreshMatch.preserveWindowMatch(true,false,true),"manual display mode is not overridden");
+  yes(!RefreshMatch.preserveWindowMatch(false,true,true),"Movies and Series do not inherit Live TV match");
   yes(RefreshMatch.activeLiveView(true,false,true,true,false),"preview refresh active");
   yes(RefreshMatch.activeLiveView(true,true,false,true,false),"fullscreen refresh active");
   yes(!RefreshMatch.activeLiveView(false,false,true,true,false),"non-live page excluded");
