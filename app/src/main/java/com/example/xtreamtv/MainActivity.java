@@ -110,6 +110,7 @@ public class MainActivity extends Activity {
  Runnable matchTask;
  boolean matchedWindow;
  android.view.Surface matchSurface;
+ boolean matchSurfaceOwned;
  PlaybackProbe matchProbe;
  float requestedFps=-1,requestedHz=-1;
  long refreshRequestedAt=-1;
@@ -271,7 +272,7 @@ public class MainActivity extends Activity {
  @Override public void onLowMemory(){super.onLowMemory();clearCatalogue();posterCache.evictAll();posterUrls.evictAll();invalidateGuideCache();posterIo.purge();rowGuideIo.purge();if(!page.equals("Home"))PremiumMockupHome.trimArtwork();}
  static class Item { String id,name,ext,art="",year="",tmdb="",epgId="",epgRegion=""; Item(String i,String n,String e){id=i;name=n;ext=e;} }
  interface Work<T>{T run()throws Exception;} interface Done<T>{void run(T t);} interface Pick{void run(Item i,int p);}
- @Override public void onCreate(Bundle b){super.onCreate(b);posterDisk=new PosterDiskCache(getCacheDir());posterIo.allowCoreThreadTimeOut(true);rowGuideIo.allowCoreThreadTimeOut(true);if(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice()){posterCache.resize(16*1024*1024);guideCache.resize(2400);}getWindow().addFlags(128);prefs=getSharedPreferences("clean_shark_sky",0);boolean freshPlaybackProfile=!prefs.getBoolean("baseline_reset_50043",false);regionalGuide=new RegionalGuide(this,()->ui.post(()->{if(isFinishing()||isDestroyed())return;invalidateGuideCache();if(!full&&!stopped&&page.equals("Live TV")){if(right!=null&&right.getAdapter() instanceof LiveGuideRows)((LiveGuideRows)right.getAdapter()).refreshVisible(right);if(highlightedGuideItem!=null)loadEpg(highlightedGuideItem);if(regionalGuideRefresh!=null)regionalGuideRefresh.run();}}));if(!prefs.getBoolean("baseline_reset_50043",false)){restorePlaybackDefaults();prefs.edit().putBoolean("baseline_reset_50043",true).apply();}if(!prefs.getBoolean("refresh_policy_50060",false)){prefs.edit().putBoolean("match_frame_rate",true).putBoolean("refresh_policy_50060",true).apply();}if(!prefs.getBoolean("native_range_50068",false)){android.content.SharedPreferences.Editor migration=prefs.edit().putBoolean("native_range_50068",true);if("Prefer SDR".equals(prefs.getString("range_live","Auto")))migration.putString("range_live","Auto");if("Prefer SDR".equals(prefs.getString("range_vod","Auto")))migration.putString("range_vod","Auto");migration.apply();}if(!prefs.getBoolean("decoder_sdr_50069",false)){prefs.edit().putBoolean("decoder_sdr_50069",true).putString("range_live","Prefer SDR").apply();}if(freshPlaybackProfile)applyFamilyPlaybackProfile();server=prefs.getString("server","");user=prefs.getString("user","");pass=ProviderCredentialStore.load(prefs);if(pass.isEmpty())server="";liveExt=prefs.getString("format","ts");download=prefs.getLong("download",-1);uiRegular=PremiumVisuals.font(this,false);uiMedium=PremiumVisuals.font(this,true);uiLight=uiRegular;applyDisplayMode();StreamTransport.prepare(this,networkEngine());startupLogin=true;login("Home");}
+ @Override public void onCreate(Bundle b){super.onCreate(b);posterDisk=new PosterDiskCache(getCacheDir());posterIo.allowCoreThreadTimeOut(true);rowGuideIo.allowCoreThreadTimeOut(true);if(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice()){posterCache.resize(16*1024*1024);guideCache.resize(2400);}getWindow().addFlags(128);prefs=getSharedPreferences("clean_shark_sky",0);boolean freshPlaybackProfile=!prefs.getBoolean("baseline_reset_50043",false);regionalGuide=new RegionalGuide(this,()->ui.post(()->{if(isFinishing()||isDestroyed())return;invalidateGuideCache();if(!full&&!stopped&&page.equals("Live TV")){if(right!=null&&right.getAdapter() instanceof LiveGuideRows)((LiveGuideRows)right.getAdapter()).refreshVisible(right);if(highlightedGuideItem!=null)loadEpg(highlightedGuideItem);if(regionalGuideRefresh!=null)regionalGuideRefresh.run();}}));if(!prefs.getBoolean("baseline_reset_50043",false)){restorePlaybackDefaults();prefs.edit().putBoolean("baseline_reset_50043",true).apply();}if(!prefs.getBoolean("refresh_policy_50060",false)){prefs.edit().putBoolean("match_frame_rate",true).putBoolean("refresh_policy_50060",true).apply();}if(!prefs.getBoolean("native_range_50068",false)){android.content.SharedPreferences.Editor migration=prefs.edit().putBoolean("native_range_50068",true);if("Prefer SDR".equals(prefs.getString("range_live","Auto")))migration.putString("range_live","Auto");if("Prefer SDR".equals(prefs.getString("range_vod","Auto")))migration.putString("range_vod","Auto");migration.apply();}if(!prefs.getBoolean("decoder_sdr_50069",false)){prefs.edit().putBoolean("decoder_sdr_50069",true).putString("range_live","Prefer SDR").apply();}if(!prefs.getBoolean("sdr_full_range_50137",false)){android.content.SharedPreferences.Editor rangeFix=prefs.edit().putBoolean("sdr_full_range_50137",true);if(!"SDR Full".equals(prefs.getString("range_live","Auto")))rangeFix.putString("range_live","SDR Full");if(!"SDR Full".equals(prefs.getString("range_vod","Auto")))rangeFix.putString("range_vod","SDR Full");rangeFix.apply();}if(freshPlaybackProfile)applyFamilyPlaybackProfile();server=prefs.getString("server","");user=prefs.getString("user","");pass=ProviderCredentialStore.load(prefs);if(pass.isEmpty())server="";liveExt=prefs.getString("format","ts");download=prefs.getLong("download",-1);uiRegular=PremiumVisuals.font(this,false);uiMedium=PremiumVisuals.font(this,true);uiLight=uiRegular;applyDisplayMode();StreamTransport.prepare(this,networkEngine());startupLogin=true;login("Home");}
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
  GradientDrawable bg(int a,int b,int border,int width){GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{a,b});g.setCornerRadius(0);if(width>0)g.setStroke(dp(width),border);return g;}
@@ -451,15 +452,15 @@ public class MainActivity extends Activity {
   PremiumVisuals.Tile tile=new PremiumVisuals.Tile(this,label,icon,false);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(5),dp(5),dp(5),dp(5));r.addView(tile,lp);tile.setOnTouchListener((v,e)->{if(e.getActionMasked()==MotionEvent.ACTION_DOWN)v.requestFocus();return false;});tile.setOnClickListener(v->action.run());
  }
  void applyFamilyPlaybackProfile(){
-  // Prefer the owner-tested profile on new devices. Native output is safer on unknown hardware.
-  prefs.edit().putBoolean("default_live_engine",false).putBoolean("match_frame_rate",true).putInt("live_startup_buffer_ms",100).putString("stream_network_engine","Cronet").putString("format","m3u8").putString("range_live","Auto").putString("range_vod","Auto").apply();liveExt="m3u8";
+  // The default profile uses Custom ExoPlayer and full-resolution SDR on Android 10+.
+  prefs.edit().putBoolean("default_live_engine",false).putBoolean("match_frame_rate",true).putInt("live_startup_buffer_ms",100).putString("stream_network_engine","Cronet").putString("format","m3u8").putString("range_live","SDR Full").putString("range_vod","SDR Full").apply();liveExt="m3u8";
  }
  void restorePlaybackDefaults(){
   prefs.edit().remove("display_mode").remove("resize_mode").remove("audio_lang").remove("text_lang").remove("subtitles_on").remove("show_codec_info").remove("match_frame_rate").remove("live_startup_buffer_ms").remove("stream_network_engine").remove("range_live").remove("range_vod").remove("format").putBoolean("default_live_engine",false).apply();
   decoderPrefs().edit().clear().apply();applyFamilyPlaybackProfile();StreamTransport.prepare(this,networkEngine());
  }
  void resetVisualSettings(){
-  new AlertDialog.Builder(this).setTitle("Reset playback and display preferences?").setMessage("Restore the family profile: Custom ExoPlayer, Cronet (OkHttp if unavailable), 100 ms live startup, HLS, automatic Live FPS and native picture output. Xtream login and favourites will be kept.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,n)->{restorePlaybackDefaults();applyDisplayMode();settings();}).show();
+  new AlertDialog.Builder(this).setTitle("Reset playback and display preferences?").setMessage("Restore the family profile: Custom ExoPlayer, Cronet (OkHttp if unavailable), 100 ms live startup, HLS, automatic Live FPS and Force SDR at full resolution for Live TV and Movies / Series on Android 10+. Xtream login and favourites will be kept.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,n)->{restorePlaybackDefaults();applyDisplayMode();settings();}).show();
  }
  void settings(){
   page="Settings";screen("Settings");
@@ -828,16 +829,19 @@ public class MainActivity extends Activity {
  boolean movieDisplayPolicy(){return full&&(page.equals("Movies")||page.equals("Series"));}
  int displayRequest(){return movieDisplayPolicy()?DISPLAY_60:defaultLiveEngine()?0:prefs.getInt("display_mode",0); }
  void clearSurfaceHint(){
-  android.view.Surface surface=matchSurface;matchSurface=null;
-  if(Build.VERSION.SDK_INT>=30&&surface!=null&&surface.isValid())try{surface.setFrameRate(0f,android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);}catch(RuntimeException ignored){}
+  android.view.Surface surface=matchSurface;boolean owned=matchSurfaceOwned;matchSurface=null;matchSurfaceOwned=false;
+  if(surface!=null){try{if(Build.VERSION.SDK_INT>=30&&surface.isValid())surface.setFrameRate(0f,android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);}catch(RuntimeException ignored){}finally{if(owned)try{surface.release();}catch(RuntimeException ignored){}}}
  }
  void clearRefreshMatch(boolean restore){
   if(matchTask!=null){ui.removeCallbacks(matchTask);matchTask=null;}
   clearSurfaceHint();matchProbe=null;requestedFps=requestedHz=-1;refreshRequestedAt=-1;refreshRequest="Not requested";
   if(restore&&matchedWindow){matchedWindow=false;applyDisplayMode();}
  }
- // Live preview never requests a content refresh-rate switch, including Force SDR.
- boolean refreshInCurrentView(){return full;}
+ // Match refresh in both Live TV preview and fullscreen, but only while the live player owns a visible output.
+ boolean refreshInCurrentView(){
+  boolean previewAttached=!full&&preview!=null&&liveSurfaceHost!=null&&video!=null&&video.getParent()==liveSurfaceHost;
+  return RefreshMatch.activeLiveView(page.equals("Live TV"),full,previewAttached,player!=null&&playbackProbe!=null,stopped);
+ }
  void scheduleRefreshMatch(ExoPlayer p,FrameRateSample sample,int attempts){
   if(!refreshInCurrentView()||stopped||!autoRefresh()||sample==null||playbackProbe==null)return;
   final PlaybackProbe probe=playbackProbe;
@@ -855,7 +859,7 @@ public class MainActivity extends Activity {
   };ui.postDelayed(matchTask,attempts==0?1500:1000);
  }
  void requestRefresh(PlaybackProbe probe,float fps){
-  if(!full||stopped||!autoRefresh()||probe!=playbackProbe)return;
+  if(!refreshInCurrentView()||stopped||!autoRefresh()||probe!=playbackProbe)return;
   android.view.Display d=getWindowManager().getDefaultDisplay();android.view.Display.Mode current=d.getMode();
   ArrayList<android.view.Display.Mode> modes=new ArrayList<>();
   for(android.view.Display.Mode mode:d.getSupportedModes())if(mode.getPhysicalWidth()==current.getPhysicalWidth()&&mode.getPhysicalHeight()==current.getPhysicalHeight())modes.add(mode);
@@ -875,16 +879,17 @@ public class MainActivity extends Activity {
    requestedHz=current.getRefreshRate();refreshRequest="Already compatible";
   }else{
    if(matchedWindow){matchedWindow=false;applyDisplayMode();}
-   View surfaceView=video==null?null:video.getVideoSurfaceView();
-   if(Build.VERSION.SDK_INT>=30&&surfaceView instanceof android.view.SurfaceView){
-    android.view.Surface surface=((android.view.SurfaceView)surfaceView).getHolder().getSurface();
-    if(surface!=null&&surface.isValid()){try{
-     if(Build.VERSION.SDK_INT>=31)surface.setFrameRate(fps,android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,android.view.Surface.CHANGE_FRAME_RATE_ALWAYS);
-     else surface.setFrameRate(fps,android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
-     matchSurface=surface;refreshRequest="Surface FPS hint; no compatible exposed mode";
-    }catch(RuntimeException ignored){refreshRequest="Surface request failed";}}
-    else refreshRequest="No compatible display mode";
-   }else refreshRequest="No compatible display mode";
+   View surfaceView=video==null?null:video.getVideoSurfaceView();android.view.Surface surface=null;boolean owned=false;
+   if(Build.VERSION.SDK_INT>=30){
+    if(surfaceView instanceof android.view.SurfaceView)surface=((android.view.SurfaceView)surfaceView).getHolder().getSurface();
+    else if(surfaceView instanceof android.view.TextureView){android.graphics.SurfaceTexture texture=((android.view.TextureView)surfaceView).getSurfaceTexture();if(texture!=null){surface=new android.view.Surface(texture);owned=true;}}
+   }
+   if(surface!=null&&surface.isValid()){try{
+    if(Build.VERSION.SDK_INT>=31)surface.setFrameRate(fps,android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,android.view.Surface.CHANGE_FRAME_RATE_ALWAYS);
+    else surface.setFrameRate(fps,android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+    matchSurface=surface;matchSurfaceOwned=owned;refreshRequest="Surface FPS hint; no compatible exposed mode";
+   }catch(RuntimeException ignored){if(owned)try{surface.release();}catch(RuntimeException ignoredRelease){}refreshRequest="Surface request failed";}}
+   else{if(owned&&surface!=null)try{surface.release();}catch(RuntimeException ignored){}refreshRequest="No compatible display mode";}
   }
   android.util.Log.i("SharkDisplay","Auto FPS request: "+fps+" fps; target="+requestedHz+" Hz; current="+current.getRefreshRate()+" Hz; "+refreshRequest);
  }
@@ -1769,7 +1774,7 @@ public class MainActivity extends Activity {
   suspendPreviewGuide();full=true;if(regionalGuide!=null)regionalGuide.setBusy(true);if(playbackProbe!=null)playbackProbe.health.reset();status=null;
   if(body!=null){liveBodyFocusMode=body.getDescendantFocusability();liveBodyAccessibility=body.getImportantForAccessibility();body.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);}
   // Fullscreen uses the original SurfaceView and pre-draw pipeline, not the preview texture.
-  liveSurfaceHost.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));liveSurfaceHost.setPadding(0,0,0,0);switchLiveSdrOutput(true);if(playbackProbe!=null)playbackProbe.resetModeStats();video.setResizeMode(prefs.getInt("resize_mode",0));liveSurfaceHost.setForeground(null);
+  liveSurfaceHost.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));liveSurfaceHost.setPadding(0,0,0,0);clearRefreshMatch(false);switchLiveSdrOutput(true);if(playbackProbe!=null)playbackProbe.resetModeStats();video.setResizeMode(prefs.getInt("resize_mode",0));liveSurfaceHost.setForeground(null);
   liveSurfaceHost.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
   video.setFocusable(true);video.setUseController(true);video.setControllerAutoShow(true);
   player.setVolume(1f);if(!player.getPlayWhenReady())player.play();video.requestFocus();if(playbackItem!=null)addRangeButton(liveSurfaceHost,playbackItem,video);
@@ -1789,11 +1794,11 @@ public class MainActivity extends Activity {
  }
  boolean exitLiveFullscreen(){
   if(liveSurfaceHost==null||player==null||video==null||preview==null)return false;
-  // Return to the normal system/manual display mode when leaving fullscreen, and cancel queued matches.
-  clearRefreshMatch(true);removeRangeButton();video.hideController();video.setUseController(false);video.setFocusable(false);
+  // Keep the content refresh request across preview/fullscreen transitions and re-evaluate for the preview surface.
+  clearRefreshMatch(!(autoRefresh()&&playbackProbe!=null));removeRangeButton();video.hideController();video.setUseController(false);video.setFocusable(false);
   liveSurfaceHost.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
   player.setVolume(0f);full=false;if(regionalGuide!=null)regionalGuide.setBusy(stopped);if(playbackProbe!=null)playbackProbe.health.reset();status=liveReturnStatus;liveReturnStatus=null;
-  switchLiveSdrOutput(false);if(playbackProbe!=null)playbackProbe.resetModeStats();positionLiveSurface();if(highlightedGuideItem!=null&&epg!=null)loadEpg(highlightedGuideItem);else if(selected!=null&&epg!=null)loadEpg(selected);
+  switchLiveSdrOutput(false);if(playbackProbe!=null)playbackProbe.resetModeStats();positionLiveSurface();if(autoRefresh()&&playbackProbe!=null)scheduleRefreshMatch(player,frameRateSample,0);if(highlightedGuideItem!=null&&epg!=null)loadEpg(highlightedGuideItem);else if(selected!=null&&epg!=null)loadEpg(selected);
   if(body!=null){body.setDescendantFocusability(liveBodyFocusMode);body.setImportantForAccessibility(liveBodyAccessibility);}
   View focus=liveReturnFocus;liveReturnFocus=null;if(focus!=null&&focus.isAttachedToWindow())focus.requestFocus();else if(right!=null)focusAt(right,itemPos);
   android.util.Log.i("SharkPlayback","Live preview: same player, output target ready for preview");return true;
