@@ -15,6 +15,8 @@ public final class RefreshMatchTest {
   eq(RefreshMatch.select(60,Float.NaN,modes),-1,"unknown FPS");
   yes(RefreshMatch.compatible(60,29.97f)&&!RefreshMatch.exact(60,29.97f),"nominal fallback distinct from exact");
   yes(!RefreshMatch.compatible(60,24),"3:2 is not integer");
+  yes(!RefreshMatch.shouldMatchRefresh(false),"preview never requests a refresh-rate switch");
+  yes(RefreshMatch.shouldMatchRefresh(true),"fullscreen keeps automatic refresh matching");
   yes(!RefreshMatch.allowSurfaceHint(false),"preview defers transient surface FPS hints");
   yes(RefreshMatch.allowSurfaceHint(true),"fullscreen retains surface FPS hint fallback");
   yes(RefreshMatch.preserveWindowMatch(true,true,true),"keep matched refresh while changing Live TV channel");

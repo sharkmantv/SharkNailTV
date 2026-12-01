@@ -847,6 +847,7 @@ public class MainActivity extends Activity {
   return RefreshMatch.activeLiveView(page.equals("Live TV"),full,previewAttached,player!=null&&playbackProbe!=null,stopped);
  }
  void scheduleRefreshMatch(ExoPlayer p,FrameRateSample sample,int attempts){
+  if(!full){refreshRequest="Preview: refresh matching deferred until fullscreen";return;}
   if(!refreshInCurrentView()||stopped||!autoRefresh()||sample==null||playbackProbe==null)return;
   final PlaybackProbe probe=playbackProbe;
   if(matchProbe==probe&&requestedFps>0)return;
@@ -863,6 +864,7 @@ public class MainActivity extends Activity {
   };ui.postDelayed(matchTask,attempts==0?1500:1000);
  }
  void requestRefresh(PlaybackProbe probe,float fps){
+  if(!full){refreshRequest="Preview: refresh matching deferred until fullscreen";return;}
   if(!refreshInCurrentView()||stopped||!autoRefresh()||probe!=playbackProbe)return;
   android.view.Display d=getWindowManager().getDefaultDisplay();android.view.Display.Mode current=d.getMode();
   ArrayList<android.view.Display.Mode> modes=new ArrayList<>();
