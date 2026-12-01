@@ -1487,11 +1487,13 @@ public class MainActivity extends Activity {
     long now=SystemClock.elapsedRealtime();
     probe.sampleMemory(now);
     int state=p.getPlaybackState();
-    boolean eligible=full&&p.getPlayWhenReady()&&p.getPlaybackSuppressionReason()==Player.PLAYBACK_SUPPRESSION_REASON_NONE;
+    boolean previewAttached=!full&&preview!=null&&liveSurfaceHost!=null&&video!=null&&video.getParent()==liveSurfaceHost;
+    boolean eligible=(full||previewAttached)&&p.getPlayWhenReady()&&p.getPlaybackSuppressionReason()==Player.PLAYBACK_SUPPRESSION_REASON_NONE;
     boolean networkFailure=networkErrorAt>=0&&p.getPlayerError()!=null;
     boolean stalled=probe.health.observe(now,p.getCurrentPosition(),eligible&&!networkFailure&&p.getPlayerError()==null&&(state==Player.STATE_READY||state==Player.STATE_BUFFERING||state==Player.STATE_ENDED));
-    if(eligible&&((networkFailure&&now-networkErrorAt>=3000)||stalled)&&probe.health.takeRetry(now)){
-     probe.recoveryReason=networkFailure?networkError:"Live position stalled for 30s";
+    boolean videoFrozen=eligible&&firstFrame&&probe.lastFrame.get()>=0&&now-probe.lastFrame.get()>=8000&&state==Player.STATE_READY;
+    if(eligible&&((networkFailure&&now-networkErrorAt>=3000)||stalled||videoFrozen)&&probe.health.takeRetry(now)){
+     probe.recoveryReason=networkFailure?networkError:videoFrozen?"Video frame heartbeat stalled for 8s":"Live position stalled for 30s";
      android.util.Log.w("SharkPlayback","Live reconnect "+probe.health.attempts+"/2: "+probe.recoveryReason);
      networkErrorAt=-1;probe.closeStall();probe.lastByte.set(-1);probe.lastFrame.set(-1);
      MediaItem current=p.getCurrentMediaItem();
@@ -1552,12 +1554,12 @@ public class MainActivity extends Activity {
     recover(e.getErrorCodeName(),firstFrame?Math.max(0,p.getCurrentPosition()):position);
    }
    void recover(String reason,long resume){
-    if(sdrPath==0){ui.removeCallbacks(watch);recovering=true;playbackDiagnostics="Forced SDR stopped: "+reason+" · Hardware video decoder required";msg("Forced SDR unavailable; select Auto to restore native playback");return;}
+    if(sdrPath==0&&attempt>=1){ui.removeCallbacks(watch);recovering=true;playbackDiagnostics="Forced SDR stopped: "+reason+" · Hardware video decoder required";msg("Force SDR could not start on this decoder. Select Auto to use native output.");return;}
     if(probe.alternate){restart(reason,resume,-1,i);return;}
 
     if(player!=p||playbackProbe!=probe||recovering||stopped)return;
     recovering=true;ui.removeCallbacks(watch);
-    if(attempt==1)decoderPrefs().edit().remove(decoderKey(i)).apply();
+    if(attempt==1){decoderPrefs().edit().remove(decoderKey(i)).remove(decoderKey(i)+".codec").apply();decoderAvoidName=activeDecoder;}
     final boolean live=page.equals("Live TV"),wasFull=full;
     android.util.Log.i("SharkPlayback","Silent decoder recovery; attempt="+attempt+" SDR path="+sdrPath+" reason="+reason);
     if(live&&wasFull&&liveSurfaceHost!=null)exitLiveFullscreen();
@@ -1568,8 +1570,8 @@ public class MainActivity extends Activity {
      if(live&&selected!=i)return;
      if(!live&&!full)return;
 
-     if(attempt==0&&!cachedFirst)attachExo(host,i,true,1,resume,false,sdrPath);
-     else if(attempt==1&&cachedFirst)attachExo(host,i,true,0,resume,true,sdrPath);
+     if(attempt==0&&!cachedFirst)attachExo(host,i,wasFull,1,resume,false,sdrPath);
+     else if(attempt==1&&cachedFirst)attachExo(host,i,wasFull,0,resume,true,sdrPath);
      else if(sdrPath>=0){msg("SDR playback unavailable. Select Auto to retry without conversion.");}
      else attachNative(host,i,resume);
     };ui.postDelayed(decoderRetry,500);
