@@ -1,11 +1,14 @@
 name: Sky Shark quick signed test build
 on:
   push:
-    branches: ['quick/5.1.36', 'quick/5.1.37']
+    branches: ['quick/5.1.36', 'quick/5.1.37', 'quick/5.1.38']
     paths:
       - 'app/src/main/java/**'
       - 'app/build.gradle.kts'
       - 'ci/RefreshMatchTest.java'
+      - 'ci/PlaybackRecoveryPolicyTest.java'
+      - 'ci/AdaptiveBufferPolicyTest.java'
+      - 'ci/CodecPreferencePolicyTest.java'
       - 'README.md'
       - '.github/workflows/quick-build.yml'
       - 'ci/artwork/neon_shark_tv_launcher_logo.png'
@@ -42,7 +45,7 @@ jobs:
           from pathlib import Path
           base=os.environ['KIT_BASE']
           changed=subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines()
-          allowed=lambda p:p.startswith('app/src/main/java/') or p.startswith('.github/workflows/') or p in ('app/build.gradle.kts','app/src/main/AndroidManifest.xml') or p in ('ci/RefreshMatchTest.java','ci/SdrStreamMatchTest.java','ci/SdrFrameSlotTest.java','ci/PqPreviewLutTest.java','ci/prepare_wave_login.py','ci/artwork/wave_login_source.b64','ci/artwork/sky-shark-approved-artwork.zip','ci/artwork/jeweled_gold_shark_sky_emblem.png','ci/artwork/neon_shark_tv_launcher_logo.png')
+          allowed=lambda p:p.startswith('app/src/main/java/') or p.startswith('.github/workflows/') or p in ('app/build.gradle.kts','app/src/main/AndroidManifest.xml') or p in ('ci/RefreshMatchTest.java','ci/PlaybackRecoveryPolicyTest.java','ci/AdaptiveBufferPolicyTest.java','ci/CodecPreferencePolicyTest.java','ci/SdrStreamMatchTest.java','ci/SdrFrameSlotTest.java','ci/PqPreviewLutTest.java','ci/prepare_wave_login.py','ci/artwork/wave_login_source.b64','ci/artwork/sky-shark-approved-artwork.zip','ci/artwork/jeweled_gold_shark_sky_emblem.png','ci/artwork/neon_shark_tv_launcher_logo.png')
           assert all(map(allowed,changed)), 'Quick build only supports Java and version changes; use full workflow for other files: '+str([p for p in changed if not allowed(p)])
           gradle=Path('app/build.gradle.kts').read_text()
           old=subprocess.check_output(['git','show',base+':app/build.gradle.kts'],text=True)
@@ -61,6 +64,10 @@ jobs:
           java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.SdrStreamMatchTest
           javac -d "$RUNNER_TEMP/sdr-tests" app/src/main/java/com/example/xtreamtv/RefreshMatch.java ci/RefreshMatchTest.java app/src/main/java/com/example/xtreamtv/SdrCadence.java ci/SdrCadenceTest.java
           java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.RefreshMatchTest
+          javac -d "$RUNNER_TEMP/sdr-tests" app/src/main/java/com/example/xtreamtv/PlaybackRecoveryPolicy.java ci/PlaybackRecoveryPolicyTest.java app/src/main/java/com/example/xtreamtv/AdaptiveBufferPolicy.java ci/AdaptiveBufferPolicyTest.java app/src/main/java/com/example/xtreamtv/CodecPreferencePolicy.java ci/CodecPreferencePolicyTest.java
+          java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.PlaybackRecoveryPolicyTest
+          java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.AdaptiveBufferPolicyTest
+          java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.CodecPreferencePolicyTest
           java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.SdrCadenceTest
           javac -d "$RUNNER_TEMP/sdr-tests" app/src/main/java/com/example/xtreamtv/SdrFrameSlot.java ci/SdrFrameSlotTest.java
           java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.SdrFrameSlotTest
