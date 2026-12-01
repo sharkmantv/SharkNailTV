@@ -1,8 +1,14 @@
 name: Sky Shark quick signed test build
 on:
   push:
-    branches: ['quick/5.1.36']
-    paths: ['ci/artwork/neon_shark_tv_launcher_logo.png']
+    branches: ['quick/5.1.36', 'quick/5.1.37']
+    paths:
+      - 'app/src/main/java/**'
+      - 'app/build.gradle.kts'
+      - 'ci/RefreshMatchTest.java'
+      - 'README.md'
+      - '.github/workflows/quick-build.yml'
+      - 'ci/artwork/neon_shark_tv_launcher_logo.png'
   workflow_dispatch:
 permissions:
   contents: read
