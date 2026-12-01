@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
  String recoveryTransportOverride="",recoveryFormatOverride="";
  boolean recoveryTransportTried,recoveryFormatTried;
  String activeDecoder="", activeDecoderKind="Unknown",decoderAvoidName="";
- String server="",user="",pass="",page="Home",cat="",seriesId="",liveExt="ts";
+ String server="",user="",pass="",page="Home",cat="",seriesId="",liveExt="m3u8";
  int screenToken,loadToken,epgToken,catPos,itemPos;
  int returnAnchor=-1,returnOffset,returnCategory=-1,returnCategoryOffset;String returnCatalogue="";
  volatile boolean full;
@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
  @Override public void onLowMemory(){super.onLowMemory();clearCatalogue();posterCache.evictAll();posterUrls.evictAll();invalidateGuideCache();posterIo.purge();rowGuideIo.purge();if(!page.equals("Home"))PremiumMockupHome.trimArtwork();}
  static class Item { String id,name,ext,art="",year="",tmdb="",epgId="",epgRegion=""; Item(String i,String n,String e){id=i;name=n;ext=e;} }
  interface Work<T>{T run()throws Exception;} interface Done<T>{void run(T t);} interface Pick{void run(Item i,int p);}
- @Override public void onCreate(Bundle b){super.onCreate(b);posterDisk=new PosterDiskCache(getCacheDir());posterIo.allowCoreThreadTimeOut(true);rowGuideIo.allowCoreThreadTimeOut(true);if(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice()){posterCache.resize(16*1024*1024);guideCache.resize(2400);}getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);prefs=getSharedPreferences("clean_shark_sky",0);boolean freshPlaybackProfile=!prefs.getBoolean("baseline_reset_50043",false);regionalGuide=new RegionalGuide(this,()->ui.post(()->{if(isFinishing()||isDestroyed())return;invalidateGuideCache();if(!full&&!stopped&&page.equals("Live TV")){if(right!=null&&right.getAdapter() instanceof LiveGuideRows)((LiveGuideRows)right.getAdapter()).refreshVisible(right);if(highlightedGuideItem!=null)loadEpg(highlightedGuideItem);if(regionalGuideRefresh!=null)regionalGuideRefresh.run();}}));if(!prefs.getBoolean("baseline_reset_50043",false)){restorePlaybackDefaults();prefs.edit().putBoolean("baseline_reset_50043",true).apply();}if(!prefs.getBoolean("refresh_policy_50060",false)){prefs.edit().putBoolean("match_frame_rate",true).putBoolean("refresh_policy_50060",true).apply();}if(!prefs.getBoolean("native_range_50068",false)){android.content.SharedPreferences.Editor migration=prefs.edit().putBoolean("native_range_50068",true);if("Prefer SDR".equals(prefs.getString("range_live","Auto")))migration.putString("range_live","Auto");if("Prefer SDR".equals(prefs.getString("range_vod","Auto")))migration.putString("range_vod","Auto");migration.apply();}if(!prefs.getBoolean("decoder_sdr_50069",false)){prefs.edit().putBoolean("decoder_sdr_50069",true).putString("range_live","Prefer SDR").apply();}if(!prefs.getBoolean("sdr_full_range_50137",false)){android.content.SharedPreferences.Editor rangeFix=prefs.edit().putBoolean("sdr_full_range_50137",true);String savedLiveRange=prefs.getString("range_live",null);if(savedLiveRange==null||"Prefer SDR".equals(savedLiveRange))rangeFix.putString("range_live","SDR Full");rangeFix.apply();}if(!prefs.getBoolean("hdr_vod_50140",false)){prefs.edit().putBoolean("hdr_vod_50140",true).putString("range_vod","Auto").apply();}if(freshPlaybackProfile)applyFamilyPlaybackProfile();server=prefs.getString("server","");user=prefs.getString("user","");pass=ProviderCredentialStore.load(prefs);migrateLegacyFavorites(server,user);if(pass.isEmpty())server="";liveExt=prefs.getString("format","ts");download=prefs.getLong("download",-1);uiRegular=PremiumVisuals.font(this,false);uiMedium=PremiumVisuals.font(this,true);uiLight=uiRegular;applyDisplayMode();StreamTransport.prepare(this,networkEngine());startupLogin=true;login("Home");}
+ @Override public void onCreate(Bundle b){super.onCreate(b);posterDisk=new PosterDiskCache(getCacheDir());posterIo.allowCoreThreadTimeOut(true);rowGuideIo.allowCoreThreadTimeOut(true);if(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice()){posterCache.resize(16*1024*1024);guideCache.resize(2400);}getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);prefs=getSharedPreferences("clean_shark_sky",0);boolean freshPlaybackProfile=!prefs.getBoolean("baseline_reset_50043",false);regionalGuide=new RegionalGuide(this,()->ui.post(()->{if(isFinishing()||isDestroyed())return;invalidateGuideCache();if(!full&&!stopped&&page.equals("Live TV")){if(right!=null&&right.getAdapter() instanceof LiveGuideRows)((LiveGuideRows)right.getAdapter()).refreshVisible(right);if(highlightedGuideItem!=null)loadEpg(highlightedGuideItem);if(regionalGuideRefresh!=null)regionalGuideRefresh.run();}}));if(!prefs.getBoolean("baseline_reset_50043",false)){restorePlaybackDefaults();prefs.edit().putBoolean("baseline_reset_50043",true).apply();}if(!prefs.getBoolean("refresh_policy_50060",false)){prefs.edit().putBoolean("match_frame_rate",true).putBoolean("refresh_policy_50060",true).apply();}if(!prefs.getBoolean("native_range_50068",false)){android.content.SharedPreferences.Editor migration=prefs.edit().putBoolean("native_range_50068",true);if("Prefer SDR".equals(prefs.getString("range_live","Auto")))migration.putString("range_live","Auto");if("Prefer SDR".equals(prefs.getString("range_vod","Auto")))migration.putString("range_vod","Auto");migration.apply();}if(!prefs.getBoolean("decoder_sdr_50069",false)){prefs.edit().putBoolean("decoder_sdr_50069",true).putString("range_live","Prefer SDR").apply();}if(!prefs.getBoolean("sdr_full_range_50137",false)){android.content.SharedPreferences.Editor rangeFix=prefs.edit().putBoolean("sdr_full_range_50137",true);String savedLiveRange=prefs.getString("range_live",null);if(savedLiveRange==null||"Prefer SDR".equals(savedLiveRange))rangeFix.putString("range_live","SDR Full");rangeFix.apply();}if(!prefs.getBoolean("hdr_vod_50140",false)){prefs.edit().putBoolean("hdr_vod_50140",true).putString("range_vod","Auto").apply();}if(freshPlaybackProfile)applyFamilyPlaybackProfile();server=prefs.getString("server","");user=prefs.getString("user","");pass=ProviderCredentialStore.load(prefs);migrateLegacyFavorites(server,user);if(pass.isEmpty())server="";liveExt=PlaybackRecoveryPolicy.defaultLiveFormat(prefs.getString("format","m3u8"));download=prefs.getLong("download",-1);uiRegular=PremiumVisuals.font(this,false);uiMedium=PremiumVisuals.font(this,true);uiLight=uiRegular;applyDisplayMode();StreamTransport.prepare(this,networkEngine());startupLogin=true;login("Home");}
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
  void keepScreenOn(boolean enabled){if(enabled)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
@@ -426,15 +426,10 @@ public class MainActivity extends Activity {
     OkHttpClient preloader=LOGIN_HTTP;
     for(int n=0;n<types.length;n++){
      if(Thread.currentThread().isInterrupted())return;
-     String k=types[n];loginProgress(form,token,15+n*23,"Loading "+names[n]+" categories…");
-     try{staged.put("cats:"+k,parse(new JSONArray(readProvider(preloader,endpoint+"&action=get_"+k+"_categories","SharkSky/5.0",48*1024*1024)),"category_id","category_name"));}catch(Exception failure){incomplete=true;}
-     if(Thread.currentThread().isInterrupted())return;
-     loginProgress(form,token,25+n*23,"Loading "+names[n]+"…");
-     try{List<Item> loaded=parse(new JSONArray(readProvider(preloader,endpoint+"&action="+(k.equals("series")?"get_series":"get_"+k+"_streams"),"SharkSky/5.0",48*1024*1024)),k.equals("series")?"series_id":"stream_id","name");if(loaded.size()<=12000)staged.put("items:"+k+":",loaded);else incomplete=true;}catch(Exception failure){incomplete=true;}
+     String k=types[n];loginProgress(form,token,15+n*24,"Loading "+names[n]+" categories…");
+     try{staged.put("cats:"+k,parse(new JSONArray(readProvider(preloader,endpoint+"&action=get_"+k+"_categories","SharkSky/5.0",16*1024*1024)),"category_id","category_name"));}catch(Exception failure){incomplete=true;}
     }
-    loginProgress(form,token,87,"Preparing movie and series posters…");
-    List<Item> mv=staged.get("items:vod:"),tv=staged.get("items:series:");
-    if(mv!=null||tv!=null)warmLoginPosters(mv==null?Collections.emptyList():mv,tv==null?Collections.emptyList():tv,key);
+    loginProgress(form,token,90,"Finishing secure provider setup…");
     if(Thread.currentThread().isInterrupted())return;
     final boolean partial=incomplete;
     JSONObject si=j.optJSONObject("server_info");String zone=si==null?"":si.optString("timezone","");
@@ -594,10 +589,18 @@ public class MainActivity extends Activity {
      try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
       byte[] buf=new byte[4096];int n;
       while((n=in.read(buf))!=-1){if(out.size()+n>65536||android.os.SystemClock.elapsedRealtime()-start>12000)throw new IOException("Diagnostic limit");out.write(buf,0,n);}
-      JSONObject info=new JSONObject(out.toString("UTF-8")).optJSONObject("user_info");
+      JSONObject root=new JSONObject(out.toString("UTF-8"));
+      JSONObject info=root.optJSONObject("user_info"),serverInfo=root.optJSONObject("server_info");
       boolean accepted=info!=null&&info.optInt("auth",0)==1;
-      result="Server reachable\nResponse time: "+ms+" ms\nLogin: "+(accepted?"Accepted":"Not accepted or unrecognised response");
-      if(accepted){String state=info.optString("status","");if(state.matches("[A-Za-z ]{1,30}"))result+="\nAccount: "+state;}
+      result="Server reachable\nAPI response: "+ms+" ms\nLogin: "+(accepted?"Accepted":"Not accepted or unrecognised response");
+      if(accepted){
+       String state=info.optString("status","");if(state.matches("[A-Za-z ]{1,30}"))result+="\nAccount: "+state;
+       int maximum=info.optInt("max_connections",-1),active=info.optInt("active_cons",-1);
+       if(maximum>=0&&maximum<=10000)result+="\nConnections: "+(active>=0&&active<=10000?active:"?")+" / "+maximum;
+       String expiry=info.optString("exp_date","");if(expiry.matches("[0-9]{10}"))try{long epoch=Long.parseLong(expiry);if(epoch>0)result+="\nExpiry: "+new java.text.SimpleDateFormat("dd MMM yyyy",Locale.getDefault()).format(new Date(epoch*1000));}catch(NumberFormatException ignored){}
+       JSONArray formats=info.optJSONArray("allowed_output_formats");if(formats!=null){ArrayList<String> safe=new ArrayList<>();for(int n=0;n<formats.length()&&safe.size()<8;n++){String format=formats.optString(n,"");if(format.matches("[A-Za-z0-9_-]{1,12}"))safe.add(format);}if(!safe.isEmpty())result+="\nAllowed formats: "+android.text.TextUtils.join(", ",safe);}
+      }
+      if(serverInfo!=null){String version=serverInfo.optString("version","");if(version.matches("[0-9A-Za-z._-]{1,24}"))result+="\nServer version: "+version;String protocol=serverInfo.optString("server_protocol","");if(protocol.matches("[A-Za-z]{1,8}"))result+="\nProtocol: "+protocol;}
      }
     }
    }catch(java.net.UnknownHostException e){result="Server address could not be resolved. Check your connection and provider URL.";}
@@ -1554,7 +1557,7 @@ public class MainActivity extends Activity {
     int responseCode=-1;for(Throwable cause=e.getCause();cause!=null;cause=cause.getCause())if(cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException){responseCode=((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)cause).responseCode;break;}
     boolean parserFailure=e.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED||e.errorCode==PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED||e.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED||e.errorCode==PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED;
     String alternateFormat=PlaybackRecoveryPolicy.alternateLiveFormat(liveExt);
-    if(PlaybackRecoveryPolicy.shouldTryFormatFallback(parserFailure,responseCode)&&PlaybackRecoveryPolicy.canRetryFormat(page.equals("Live TV"),p.getPlayWhenReady(),recoveryFormatTried?1:0,alternateFormat)){recoveryFormatTried=true;recoveryFormatOverride=alternateFormat;retryLivePlayback(host,i,fullscreen,position,"Stream format fallback: "+alternateFormat);return;}
+    if(PlaybackRecoveryPolicy.shouldTryFormatFallback(parserFailure,responseCode)&&PlaybackRecoveryPolicy.canRetryFormat(page.equals("Live TV"),p.getPlayWhenReady(),recoveryFormatTried?1:0,alternateFormat)){recoveryFormatTried=true;recoveryFormatOverride=alternateFormat;retryPlaybackTransport(host,i,fullscreen,firstFrame?Math.max(0,p.getCurrentPosition()):position,"Stream format fallback: "+alternateFormat);return;}
     if(probe.alternate&&!stock&&!stopped){recover("Matched SDR feed unavailable",0);return;}
     if(stock||stopped||!decoderError||(!vod&&sdrPath!=0)){ui.removeCallbacks(watch);msg("Playback failed: "+e.getErrorCodeName());return;}
     recover(e.getErrorCodeName(),firstFrame?Math.max(0,p.getCurrentPosition()):position);

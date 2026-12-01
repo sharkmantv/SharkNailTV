@@ -9,6 +9,9 @@ public final class PlaybackRecoveryPolicyTest {
   eq(PlaybackRecoveryPolicy.nextTransport("OkHttp","Cronet",true,false),"Cronet","retry ready configured Cronet");
   eq(PlaybackRecoveryPolicy.nextTransport("OkHttp","Cronet",false,false),null,"do not select unready Cronet");
   eq(PlaybackRecoveryPolicy.nextTransport("OkHttp","OkHttp",true,true),null,"no unnecessary transport switch");
+  eq(PlaybackRecoveryPolicy.defaultLiveFormat(null),"m3u8","M3U8 default for fresh installs");
+  eq(PlaybackRecoveryPolicy.defaultLiveFormat("m3u8"),"m3u8","retain saved HLS");
+  eq(PlaybackRecoveryPolicy.defaultLiveFormat("ts"),"ts","retain explicit TS preference");
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("m3u8"),"ts","HLS to TS");
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("ts"),"m3u8","TS to HLS");
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("mp4"),null,"VOD extension excluded");
