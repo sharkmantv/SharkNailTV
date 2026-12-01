@@ -29,6 +29,8 @@ public final class PlaybackRecoveryPolicyTest {
   yes(!PlaybackRecoveryPolicy.canRetryNetwork(true,false,true,1,"OkHttp"),"bounded to one alternate");
   yes(PlaybackRecoveryPolicy.canRetryFormat(true,true,0,"ts"),"live format retry");
   yes(!PlaybackRecoveryPolicy.canRetryFormat(false,true,0,"ts"),"VOD excluded");
+  yes(PlaybackRecoveryPolicy.canRetryNetwork(true,false,true,0,"OkHttp"),"preview/fullscreen live transport fallback");
+  yes(!PlaybackRecoveryPolicy.canRetryNetwork(false,false,true,0,"OkHttp"),"VOD transport is not retried as live");
   System.out.println("Playback recovery policy tests passed");
  }
 }
