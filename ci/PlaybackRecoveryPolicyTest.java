@@ -14,6 +14,8 @@ public final class PlaybackRecoveryPolicyTest {
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("mp4"),null,"VOD extension excluded");
   eq(PlaybackRecoveryPolicy.sdrPathForRetry(true),0,"Force SDR preserved after retry");
   eq(PlaybackRecoveryPolicy.sdrPathForRetry(false),-1,"native mode preserved after retry");
+  yes(PlaybackRecoveryPolicy.canRetryNetwork(true,false,true,0,"OkHttp"),"network retry allowed for live preview or fullscreen");
+  yes(!PlaybackRecoveryPolicy.canRetryNetwork(false,false,true,0,"OkHttp"),"network retry excluded from VOD");
   yes(PlaybackRecoveryPolicy.isNetworkFailure(2001),"connection failure recognized");
   yes(PlaybackRecoveryPolicy.isNetworkFailure(2002),"timeout recognized");
   yes(!PlaybackRecoveryPolicy.isNetworkFailure(2004),"HTTP status is not transport failure");
