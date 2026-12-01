@@ -142,10 +142,18 @@ jobs:
           rm -rf app
           cp -a "$kit/app" app
           rm -rf app/build app/.gradle
+      - name: Restore approved generated artwork
+        id: artwork-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: app/src/main/res/drawable-nodpi
+          key: shark-approved-art-v1-6a34a315c1204c381a5aa4427022c22c104b21a4-${{ hashFiles('ci/artwork/**','ci/prepare_*.py') }}
       - uses: actions/setup-python@v5
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
         with:
           python-version: '3.11'
       - name: Enhance approved Wave login artwork with Real-ESRGAN x2plus
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           python -m pip install torch==2.2.2 torchvision==0.17.2 --index-url https://download.pytorch.org/whl/cpu
@@ -164,6 +172,7 @@ jobs:
           curl --fail --location --retry 3 --output RealESRGAN_x2plus.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth
           python -u ci/prepare_wave_login.py
       - name: Install exact approved launcher and header artwork
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -220,6 +229,7 @@ jobs:
                   print("Launcher: circular gold medallion and continuous round diamond ring; opaque full-bleed output")
           PY
       - name: Enhance matte gold launcher and TV banner with Real-ESRGAN
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -259,6 +269,7 @@ jobs:
               print(name,"AI UHD master:",master_size,"launcher-safe:",device_size)
           PY
       - name: Prepare approved design 4 circular-safe launcher icon
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -299,12 +310,14 @@ jobs:
           print("Approved design 4 muscular shark and SKY TV; circular safe zone, UHD master and antialiased launcher asset")
           PY
       - name: Upload UHD launcher artwork masters
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Sky-Shark-${{ env.VERSION_NAME }}-UHD-launcher-masters
           path: ${{ runner.temp }}/launcher-masters/
           if-no-files-found: error
       - name: Enhance approved header logo with Real-ESRGAN and antialiased size levels
+        if: steps.artwork-cache.outputs.cache-hit != 'true'
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -335,6 +348,12 @@ jobs:
               assert Image.open(p).size==(width,width//3)
           print("Header: verified 3840 x 1280 master and five prefiltered display levels")
           PY
+      - name: Save approved generated artwork cache
+        if: success() && steps.artwork-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/src/main/res/drawable-nodpi
+          key: shark-approved-art-v1-6a34a315c1204c381a5aa4427022c22c104b21a4-${{ hashFiles('ci/artwork/**','ci/prepare_*.py') }}
       - name: SDK
         run: |
           set -euo pipefail
