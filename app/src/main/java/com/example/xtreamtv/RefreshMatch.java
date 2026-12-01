@@ -2,6 +2,7 @@ package com.example.xtreamtv;
 final class RefreshMatch {
  private RefreshMatch(){}
  static boolean valid(float fps){return Float.isFinite(fps)&&fps>=10f&&fps<=144f;}
+ static boolean activeLiveView(boolean live,boolean full,boolean previewAttached,boolean playerAttached,boolean stopped){return live&&!stopped&&playerAttached&&(full||previewAttached);}
  static double error(float hz,float fps){
   if(!valid(fps)||!Float.isFinite(hz)||hz<=0)return Double.POSITIVE_INFINITY;
   double ratio=(double)hz/fps;long multiple=Math.round(ratio);
