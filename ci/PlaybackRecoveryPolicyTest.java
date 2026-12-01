@@ -23,7 +23,8 @@ public final class PlaybackRecoveryPolicyTest {
   yes(PlaybackRecoveryPolicy.shouldTryFormatFallback(false,415),"415 can try alternate");
   yes(!PlaybackRecoveryPolicy.shouldTryFormatFallback(false,404),"404 is not assumed to be format mismatch");
   yes(!PlaybackRecoveryPolicy.shouldTryFormatFallback(false,403),"403 is not retried as format");
-  yes(PlaybackRecoveryPolicy.canRetryNetwork(true,false,true,0,"OkHttp"),"live transport retry");
+  yes(PlaybackRecoveryPolicy.canRetryNetwork(true,false,true,0,"OkHttp"),"visible live transport retry");
+  yes(PlaybackRecoveryPolicy.canRetryNetwork(true,false,true,0,"Cronet"),"visible VOD transport retry");
   yes(!PlaybackRecoveryPolicy.canRetryNetwork(true,true,true,0,"OkHttp"),"stock engine excluded");
   yes(!PlaybackRecoveryPolicy.canRetryNetwork(true,false,false,0,"OkHttp"),"paused player excluded");
   yes(!PlaybackRecoveryPolicy.canRetryNetwork(true,false,true,1,"OkHttp"),"bounded to one alternate");
