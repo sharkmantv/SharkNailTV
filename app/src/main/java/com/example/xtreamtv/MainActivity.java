@@ -883,7 +883,12 @@ public class MainActivity extends Activity {
    if(matchedWindow&&attrs.preferredDisplayModeId!=current.getModeId()){attrs.preferredDisplayModeId=current.getModeId();attrs.preferredRefreshRate=0f;try{getWindow().setAttributes(attrs);}catch(RuntimeException ignored){}}
    requestedHz=current.getRefreshRate();refreshRequest="Already compatible";
   }else{
-   // If this TV exposes no matching mode for the new channel, keep the current mode rather than bouncing to default.
+   // Preview surfaces are recreated on channel changes. Do not attach a transient FPS hint here,
+   // because removing the old SurfaceTexture hint can make the TV switch twice. Fullscreen keeps this fallback.
+   if(!RefreshMatch.allowSurfaceHint(full)){
+    requestedHz=current.getRefreshRate();refreshRequest="Preview hint deferred until fullscreen";
+    android.util.Log.i("SharkDisplay","Preview FPS hint deferred: "+fps+" fps; current="+current.getRefreshRate()+" Hz");return;
+   }
    View surfaceView=video==null?null:video.getVideoSurfaceView();android.view.Surface surface=null;boolean owned=false;
    if(Build.VERSION.SDK_INT>=30){
     if(surfaceView instanceof android.view.SurfaceView)surface=((android.view.SurfaceView)surfaceView).getHolder().getSurface();
