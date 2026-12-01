@@ -220,6 +220,8 @@ public class MainActivity extends Activity {
  android.media.MediaPlayer nativeMedia;
  Runnable nativeWatch;
  boolean stopped;
+ String recoveryTransportOverride="",recoveryFormatOverride="";
+ boolean recoveryTransportTried,recoveryFormatTried;
  String activeDecoder="", activeDecoderKind="Unknown";
  String server="",user="",pass="",page="Home",cat="",seriesId="",liveExt="ts";
  int screenToken,loadToken,epgToken,catPos,itemPos;
@@ -1299,12 +1301,15 @@ public class MainActivity extends Activity {
  }
 
  void fav(){if(selected==null)return;Set<String>s=new HashSet<>(prefs.getStringSet("fav",Collections.emptySet()));if(!s.add(selected.id)){s.remove(selected.id);msg("Removed favourite");}else msg("Favourite saved");prefs.edit().putStringSet("fav",s).apply();}
- String stream(Item i){String k=page.equals("Live TV")?"live":page.equals("Movies")?"movie":"series";String e=k.equals("live")?liveExt:i.ext;if(!e.matches("[a-zA-Z0-9]{1,8}"))e="mp4";return server+"/"+k+"/"+enc(user)+"/"+enc(pass)+"/"+enc(i.id)+"."+e;}
+ String stream(Item i){String k=page.equals("Live TV")?"live":page.equals("Movies")?"movie":"series";String e=k.equals("live")?(recoveryFormatOverride.isEmpty()?liveExt:recoveryFormatOverride):i.ext;if(!e.matches("[a-zA-Z0-9]{1,8}"))e="mp4";return server+"/"+k+"/"+enc(user)+"/"+enc(pass)+"/"+enc(i.id)+"."+e;}
  String decoderKey(Item i){return UUID.nameUUIDFromBytes((server+"|"+page+"|"+i.id+"|"+i.ext).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();}
  android.content.SharedPreferences decoderPrefs(){return getSharedPreferences("decoder_recovery_v1",0);}
  boolean rememberedDecoder(Item i){long when=decoderPrefs().getLong(decoderKey(i),0);long age=System.currentTimeMillis()-when;return when>0&&age>=0&&age<7L*24*60*60*1000;}
- void rememberDecoder(Item i){android.content.SharedPreferences d=decoderPrefs();android.content.SharedPreferences.Editor e=d.edit();Map<String,?> all=d.getAll();if(all.size()>=128){String oldest=null;long time=Long.MAX_VALUE;for(Map.Entry<String,?> entry:all.entrySet())if(entry.getValue() instanceof Long&&(Long)entry.getValue()<time){oldest=entry.getKey();time=(Long)entry.getValue();}if(oldest!=null)e.remove(oldest);}e.putLong(decoderKey(i),System.currentTimeMillis()).apply();}
- void attach(FrameLayout host,Item i,boolean fullscreen){if(fullscreen&&!page.equals("Live TV")&&getIntent().getBooleanExtra("ci_native_fixture",false)&&("ranchu".equals(Build.HARDWARE)||Build.FINGERPRINT.startsWith("generic"))&&server.equals("http://127.0.0.1:18765")&&user.equals("fixture")&&pass.equals("fixture")){attachNative(host,i,0);return;}boolean cached=fullscreen&&!page.equals("Live TV")&&rememberedDecoder(i);attachExo(host,i,fullscreen,cached?1:0,0,cached);}
+ void rememberDecoder(Item i,String codecName){android.content.SharedPreferences d=decoderPrefs();android.content.SharedPreferences.Editor e=d.edit();Map<String,?> all=d.getAll();if(all.size()>=128){String oldest=null;long time=Long.MAX_VALUE;for(Map.Entry<String,?> entry:all.entrySet())if(entry.getValue() instanceof Long&&(Long)entry.getValue()<time){oldest=entry.getKey();time=(Long)entry.getValue();}if(oldest!=null)e.remove(oldest);}e.putLong(decoderKey(i),System.currentTimeMillis());if(codecName!=null&&!codecName.isEmpty())e.putString(decoderKey(i)+".codec",codecName);e.apply();}
+ void rememberDecoder(Item i){rememberDecoder(i,activeDecoder);}
+ String adaptiveBufferKey(Item i){String id=UUID.nameUUIDFromBytes((server+"|"+i.id+"|"+i.ext).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();return "adaptive_live_buffer."+id;}
+ void updateAdaptiveBuffer(Item i,PlaybackProbe probe){if(i==null||probe==null||!probe.fast||probe.startupBufferMs==2500)return;String key=adaptiveBufferKey(i);int old=prefs.getInt(key,liveStartupBufferMs());int next=AdaptiveBufferPolicy.adjust(liveStartupBufferMs(),old,probe.rebuffers,probe.stallTotal,probe.stableSessions,activeSdrPath==0);if(next!=old)prefs.edit().putInt(key,next).apply();}
+ void attach(FrameLayout host,Item i,boolean fullscreen){recoveryTransportOverride="";recoveryFormatOverride="";recoveryTransportTried=false;recoveryFormatTried=false;if(fullscreen&&!page.equals("Live TV")&&getIntent().getBooleanExtra("ci_native_fixture",false)&&("ranchu".equals(Build.HARDWARE)||Build.FINGERPRINT.startsWith("generic"))&&server.equals("http://127.0.0.1:18765")&&user.equals("fixture")&&pass.equals("fixture")){attachNative(host,i,0);return;}boolean cached=fullscreen&&!page.equals("Live TV")&&rememberedDecoder(i);attachExo(host,i,fullscreen,cached?1:0,0,cached);}
  static boolean isHdr(Format f){return f!=null&&(MimeTypes.VIDEO_DOLBY_VISION.equals(f.sampleMimeType)||(f.colorInfo!=null&&(f.colorInfo.colorTransfer==C.COLOR_TRANSFER_ST2084||f.colorInfo.colorTransfer==C.COLOR_TRANSFER_HLG||f.colorInfo.hdrStaticInfo!=null)));}
  void attachExo(FrameLayout host,Item i,boolean fullscreen,int attempt,long position,boolean cachedFirst){
   String mode=rangeFor(page.equals("Live TV"));
@@ -1354,7 +1359,7 @@ public class MainActivity extends Activity {
   }else host.addView(v,new FrameLayout.LayoutParams(-1,-1));
   final String range=rangeFor(page.equals("Live TV"));
   final boolean fast=!stock&&page.equals("Live TV");
-  final PlaybackProbe probe=new PlaybackProbe(started,fast,fast?(sdrPath==0?Math.max(1000,liveStartupBufferMs()):liveStartupBufferMs()):-1);probe.sourceItem=sourceItem;probe.alternate=!sourceItem.id.equals(i.id);probe.sampleMemory(SystemClock.elapsedRealtime());playbackProbe=probe;
+  int configuredBuffer=liveStartupBufferMs();String providerKey=adaptiveBufferKey(sourceItem);int learnedBuffer=prefs.getInt(providerKey,configuredBuffer);int effectiveBuffer=fast?AdaptiveBufferPolicy.effective(configuredBuffer,learnedBuffer,sdrPath==0):-1;final PlaybackProbe probe=new PlaybackProbe(started,fast,effectiveBuffer);probe.sourceItem=sourceItem;probe.alternate=!sourceItem.id.equals(i.id);probe.sampleMemory(SystemClock.elapsedRealtime());playbackProbe=probe;
   final boolean gpu=sdrPath==0&&!stock;
   // Preserve draw-on-release in preview and enable pre-draw only when the same session is fullscreen.
   final boolean liveGraph=page.equals("Live TV");
@@ -1410,16 +1415,13 @@ public class MainActivity extends Activity {
    factory.forceDisableMediaCodecAsynchronousQueueing();
    factory.setMediaCodecSelector((mime,secure,tunnel)->{
     List<MediaCodecInfo> decoders=new ArrayList<>(MediaCodecSelector.DEFAULT.getDecoderInfos(mime,secure,tunnel));
-    if(!secure&&!tunnel&&MimeTypes.VIDEO_H265.equals(mime)){
-     // Prefer the observed MediaTek decoder only if this device advertises it.
-     for(int n=0;n<decoders.size();n++){if("c2.mtk.hevc.decoder".equals(decoders.get(n).name)){MediaCodecInfo codec=decoders.remove(n);decoders.add(0,codec);break;}}
-    }
+    if(!secure&&!tunnel){String preferred=decoderPrefs().getString(decoderKey(i)+".codec","");String[] names=new String[decoders.size()];for(int n=0;n<decoders.size();n++)names[n]=decoders.get(n).name;int preferredIndex=CodecPreferencePolicy.preferredIndex(names,preferred,MimeTypes.VIDEO_H265.equals(mime)?"c2.mtk.hevc.decoder":"");if(preferredIndex>0){MediaCodecInfo codec=decoders.remove(preferredIndex);decoders.add(0,codec);}}
     return decoders;
    });
   }
   // Keep the stock engine a genuine comparison/fallback. Only the custom live path starts sooner.
-  String networkChoice=networkEngine();DataSource.Factory selectedHttp=stock?null:StreamTransport.ready(networkChoice);
-  probe.networkStack=stock?"Default Android":selectedHttp!=null?networkChoice:"OkHttp"+(networkChoice.equals("OkHttp")?"":" ("+networkChoice+" "+StreamTransport.status(networkChoice)+")");
+  String configuredNetwork=networkEngine();String networkChoice=recoveryTransportOverride.isEmpty()?configuredNetwork:recoveryTransportOverride;DataSource.Factory selectedHttp=stock?null:StreamTransport.ready(networkChoice);
+  probe.networkStack=stock?"Default Android":selectedHttp!=null?networkChoice:"OkHttp"+(networkChoice.equals("OkHttp")?"":" ("+networkChoice+" "+StreamTransport.status(networkChoice)+")");probe.configuredNetwork=configuredNetwork;probe.networkFallback=!recoveryTransportOverride.isEmpty();probe.formatFallback=!recoveryFormatOverride.isEmpty();
   DefaultDataSource.Factory source=stock?new DefaultDataSource.Factory(this):new DefaultDataSource.Factory(this,selectedHttp!=null?selectedHttp:new OkHttpDataSource.Factory(STREAM_HTTP));
   source.setTransferListener(probe);
   ExoPlayer.Builder builder=stock?new ExoPlayer.Builder(this):new ExoPlayer.Builder(this,factory);
@@ -1445,6 +1447,7 @@ public class MainActivity extends Activity {
   startStream(p,v,host,i,fullscreen,attempt,position,cachedFirst,sdrPath,started,probe);
  }
  void detachStreamListeners(){if(player!=null){if(streamListener!=null)player.removeListener(streamListener);if(streamAnalytics!=null)player.removeAnalyticsListener(streamAnalytics);}streamListener=null;streamAnalytics=null;}
+ void retryLivePlayback(FrameLayout host,Item item,boolean wasFull,long position,String reason){ExoPlayer old=player;if(old==null||playbackItem!=item)return;android.util.Log.w("SharkPlayback",reason);if(wasFull&&liveSurfaceHost!=null)exitLiveFullscreen();release();ui.postDelayed(()->{if(stopped||isFinishing()||player!=null||nativeVideo!=null||!page.equals("Live TV")||selected==null||!selected.id.equals(item.id))return;attachExo(host,item,wasFull,0,position,false,-1);if(wasFull&&liveSurfaceHost!=null)enterLiveFullscreen();},250);}
  void startStream(ExoPlayer p,PlayerView v,FrameLayout host,Item i,boolean fullscreen,int attempt,long position,boolean cachedFirst,int sdrPath,long started,PlaybackProbe probe){
   final boolean stock=defaultLiveEngine(),fast=!stock&&page.equals("Live TV");
   final String range=rangeFor(page.equals("Live TV"));
@@ -1506,12 +1509,12 @@ public class MainActivity extends Activity {
 
 
     @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,Player.PositionInfo newPosition,int reason){if(reason==Player.DISCONTINUITY_REASON_SEEK){probe.closeStall();probe.health.reset();}}
-   @Override public void onPlaybackStateChanged(int state){if(player!=p||playbackProbe!=probe)return;if(state==Player.STATE_READY&&startupReadyMs<0)startupReadyMs=SystemClock.elapsedRealtime()-startupBeginMs;if(state==Player.STATE_BUFFERING&&firstFrame&&p.getPlayWhenReady()&&!vod&&probe.stallStart<0){probe.rebuffers++;probe.stallStart=SystemClock.elapsedRealtime();}else if(state!=Player.STATE_BUFFERING)probe.closeStall();}
+   @Override public void onPlaybackStateChanged(int state){if(player!=p||playbackProbe!=probe)return;if(state==Player.STATE_READY&&startupReadyMs<0)startupReadyMs=SystemClock.elapsedRealtime()-startupBeginMs;if(state==Player.STATE_BUFFERING&&firstFrame&&p.getPlayWhenReady()&&!vod&&probe.stallStart<0){probe.rebuffers++;probe.stallStart=SystemClock.elapsedRealtime();}else if(state!=Player.STATE_BUFFERING){probe.closeStall();if(fast)updateAdaptiveBuffer(i,probe);}}
    @Override public void onPlayWhenReadyChanged(boolean ready,int reason){if(!ready){probe.closeStall();probe.health.reset();}}
    @Override public void onRenderedFirstFrame(){
     if(player!=p||playbackProbe!=probe||recovering)return;
     firstFrame=true;if(firstRenderedAt<0)firstRenderedAt=SystemClock.elapsedRealtime();if(startupFirstMs<0){startupFirstMs=SystemClock.elapsedRealtime()-startupBeginMs;android.util.Log.i("SharkPlayback","startup profile="+(fast?"fast-live":"stock-buffer")+" firstFrameMs="+startupFirstMs+" firstByteMs="+probe.firstByte.get()+" decoderMs="+startupDecoderMs+" startupBufferMs="+probe.startupBufferMs);if(!stock&&refreshInCurrentView()&&autoRefresh())scheduleRefreshMatch(p,sample,0);}ui.removeCallbacks(watch);
-    if(!stock&&vod&&attempt==1)rememberDecoder(i);
+    if(!stock&&vod&&attempt==1)rememberDecoder(i,activeDecoder);if(fast&&probe.rebuffers==0&&probe.stallTotal==0)probe.stableSessions++;updateAdaptiveBuffer(i,probe);
     Format f=p.getVideoFormat();
     playbackDiagnostics=(activeDecoder.isEmpty()?"Decoder unavailable":activeDecoder)+(f==null?"":" · "+f.width+"×"+f.height+(f.bitrate>0?" · "+String.format(Locale.US,"%.1f Mb/s",f.bitrate/1000000.0):""))
      +"\n"+(isHdr(f)?"HDR source":"SDR / unknown source")+" · "+(sdrPath==0?"Full-resolution GPU SDR requested":"Native source output");
@@ -1528,8 +1531,14 @@ public class MainActivity extends Activity {
     }
     boolean decoderError=e.errorCode==PlaybackException.ERROR_CODE_DECODER_INIT_FAILED||e.errorCode==PlaybackException.ERROR_CODE_DECODING_FAILED||e.errorCode==PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED;
     playbackDiagnostics="Playback error: "+e.getErrorCodeName()+" · "+activeDecoder;
-    boolean transientNetwork=e.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED||e.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT;
+    boolean transientNetwork=PlaybackRecoveryPolicy.isNetworkFailure(e.errorCode);
     if(transientNetwork&&liveEligible()&&full&&p.getPlayWhenReady()&&probe.health.attempts<2){networkErrorAt=SystemClock.elapsedRealtime();networkError=e.getErrorCodeName();return;}
+    String alternateTransport=PlaybackRecoveryPolicy.nextTransport(probe.networkStack,probe.configuredNetwork,StreamTransport.ready("Cronet")!=null,StreamTransport.ready("HttpEngine")!=null);
+    if(PlaybackRecoveryPolicy.canRetryNetwork(page.equals("Live TV"),stock,p.getPlayWhenReady(),recoveryTransportTried?1:0,alternateTransport)){recoveryTransportTried=true;recoveryTransportOverride=alternateTransport;retryLivePlayback(host,i,fullscreen,position,"Network fallback: "+alternateTransport);return;}
+    int responseCode=-1;for(Throwable cause=e.getCause();cause!=null;cause=cause.getCause())if(cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException){responseCode=((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)cause).responseCode;break;}
+    boolean parserFailure=e.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED||e.errorCode==PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED||e.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED||e.errorCode==PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED;
+    String alternateFormat=PlaybackRecoveryPolicy.alternateLiveFormat(liveExt);
+    if(PlaybackRecoveryPolicy.shouldTryFormatFallback(parserFailure,responseCode)&&PlaybackRecoveryPolicy.canRetryFormat(page.equals("Live TV"),p.getPlayWhenReady(),recoveryFormatTried?1:0,alternateFormat)){recoveryFormatTried=true;recoveryFormatOverride=alternateFormat;retryLivePlayback(host,i,fullscreen,position,"Stream format fallback: "+alternateFormat);return;}
     if(probe.alternate&&!stock&&!stopped){recover("SDR alternative unavailable",0);return;}
     if(stock||stopped||!decoderError||(!vod&&sdrPath!=0)){ui.removeCallbacks(watch);msg("Playback failed: "+e.getErrorCodeName());return;}
     recover(e.getErrorCodeName(),firstFrame?Math.max(0,p.getCurrentPosition()):position);
