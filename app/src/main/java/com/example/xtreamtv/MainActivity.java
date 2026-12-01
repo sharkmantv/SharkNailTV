@@ -598,7 +598,7 @@ public class MainActivity extends Activity {
        int maximum=info.optInt("max_connections",-1),active=info.optInt("active_cons",-1);
        if(maximum>=0&&maximum<=10000)result+="\nConnections: "+(active>=0&&active<=10000?active:"?")+" / "+maximum;
        String expiry=info.optString("exp_date","");if(expiry.matches("[0-9]{10}"))try{long epoch=Long.parseLong(expiry);if(epoch>0)result+="\nExpiry: "+new java.text.SimpleDateFormat("dd MMM yyyy",Locale.getDefault()).format(new Date(epoch*1000));}catch(NumberFormatException ignored){}
-       JSONArray formats=info.optJSONArray("allowed_output_formats");if(formats!=null){ArrayList<String> safe=new ArrayList<>();for(int n=0;n<formats.length()&&safe.size()<8;n++){String format=formats.optString(n,"");if(format.matches("[A-Za-z0-9_-]{1,12}"))safe.add(format);}if(!safe.isEmpty())result+="\nAllowed formats: "+android.text.TextUtils.join(", ",safe);}
+       JSONArray formats=info.optJSONArray("allowed_output_formats");if(formats!=null){ArrayList<String> safe=new ArrayList<>();for(int formatIndex=0;formatIndex<formats.length()&&safe.size()<8;formatIndex++){String format=formats.optString(formatIndex,"");if(format.matches("[A-Za-z0-9_-]{1,12}"))safe.add(format);}if(!safe.isEmpty())result+="\nAllowed formats: "+android.text.TextUtils.join(", ",safe);}
       }
       if(serverInfo!=null){String version=serverInfo.optString("version","");if(version.matches("[0-9A-Za-z._-]{1,24}"))result+="\nServer version: "+version;String protocol=serverInfo.optString("server_protocol","");if(protocol.matches("[A-Za-z]{1,8}"))result+="\nProtocol: "+protocol;}
      }
