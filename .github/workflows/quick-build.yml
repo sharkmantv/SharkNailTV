@@ -1,7 +1,7 @@
-name: SharkNailTV 5.2.0 consolidated signed test build
+name: SharkNailTV 5.2.1 automatic live-format test build
 on:
   push:
-    branches: ['quick/5.1.36', 'quick/5.1.37', 'quick/5.1.38', 'quick/5.1.39', 'quick/5.1.40', 'quick/5.1.41', 'release/5.2.0']
+    branches: ['quick/5.1.36', 'quick/5.1.37', 'quick/5.1.38', 'quick/5.1.39', 'quick/5.1.40', 'quick/5.1.41', 'release/5.2.0', 'release/5.2.1']
     paths:
       - 'app/src/main/java/**'
       - 'app/build.gradle.kts'

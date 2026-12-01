@@ -21,6 +21,11 @@ final class PlaybackRecoveryPolicy {
 
  static String defaultLiveFormat(String saved){return "ts".equalsIgnoreCase(saved)?"ts":"m3u8";}
 
+ static String liveFormatForRequest(String selection,String override){
+  if("ts".equalsIgnoreCase(override)||"m3u8".equalsIgnoreCase(override))return override.toLowerCase(java.util.Locale.ROOT);
+  return "ts".equalsIgnoreCase(selection)?"ts":"m3u8";
+ }
+
  static String alternateLiveFormat(String current){
   if("m3u8".equalsIgnoreCase(current))return "ts";
   if("ts".equalsIgnoreCase(current))return "m3u8";

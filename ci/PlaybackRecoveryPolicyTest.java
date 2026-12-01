@@ -12,6 +12,10 @@ public final class PlaybackRecoveryPolicyTest {
   eq(PlaybackRecoveryPolicy.defaultLiveFormat(null),"m3u8","M3U8 default for fresh installs");
   eq(PlaybackRecoveryPolicy.defaultLiveFormat("m3u8"),"m3u8","retain saved HLS");
   eq(PlaybackRecoveryPolicy.defaultLiveFormat("ts"),"ts","retain explicit TS preference");
+  eq(PlaybackRecoveryPolicy.liveFormatForRequest("auto",""),"m3u8","Auto starts with HLS");
+  eq(PlaybackRecoveryPolicy.liveFormatForRequest("auto","ts"),"ts","Auto retry uses TS override");
+  eq(PlaybackRecoveryPolicy.liveFormatForRequest("ts",""),"ts","manual TS stays TS");
+  eq(PlaybackRecoveryPolicy.liveFormatForRequest("m3u8",""),"m3u8","manual HLS stays HLS");
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("m3u8"),"ts","HLS to TS");
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("ts"),"m3u8","TS to HLS");
   eq(PlaybackRecoveryPolicy.alternateLiveFormat("mp4"),null,"VOD extension excluded");
