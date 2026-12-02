@@ -1,5 +1,7 @@
-plugins { id("com.android.application") }
+import java.util.Properties
 
+plugins { id("com.android.application") }
+val artworkProperties = Properties().apply { rootProject.file("tmdb.properties").inputStream().use { load(it) } }
 android {
     buildFeatures { buildConfig = true }
     namespace = "com.example.xtreamtv"
