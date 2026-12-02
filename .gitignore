@@ -1,0 +1,17 @@
+.gradle/
+**/build/
+.idea/
+*.iml
+local.properties
+tmdb.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+.DS_Store
+/mot-pruned-resources.json
+login-preview.png
+login-hierarchy.xml
+login-window.txt
+login-ime.txt
+quick-install-verified.sha256
