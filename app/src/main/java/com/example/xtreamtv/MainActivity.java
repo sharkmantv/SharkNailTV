@@ -50,14 +50,44 @@ public class MainActivity extends Activity {
  volatile long guideEpoch;
  static java.util.concurrent.locks.ReentrantLock[] guideLocks(){java.util.concurrent.locks.ReentrantLock[] locks=new java.util.concurrent.locks.ReentrantLock[32];for(int n=0;n<locks.length;n++)locks[n]=new java.util.concurrent.locks.ReentrantLock();return locks;}
  void invalidateGuideCache(){synchronized(guideCache){guideEpoch++;guideCache.evictAll();}}
+ String regionForChannel(Item item){if(item==null)return "";return item.epgRegion.isEmpty()?RegionalGuideNames.region(item.name,item.epgId):item.epgRegion;}
+ void refreshRegionalGuideCaches(String region){
+  if(region==null||region.isEmpty()||regionalGuide==null)return;
+  LinkedHashMap<String,Item> affected=new LinkedHashMap<>();
+  for(Item item:items)if(region.equals(regionForChannel(item)))affected.put(item.id,item);
+  if(highlightedGuideItem!=null&&region.equals(regionForChannel(highlightedGuideItem)))affected.put(highlightedGuideItem.id,highlightedGuideItem);
+  if(selected!=null&&region.equals(regionForChannel(selected)))affected.put(selected.id,selected);
+  if(affected.isEmpty()){if(regionalGuideRefresh!=null)regionalGuideRefresh.accept(region);return;}
+  final List<Item> channels=new ArrayList<>(affected.values());final long token=screenToken;
+  try{submitGuide(epgIo,()->{
+   for(Item item:channels){
+    if(Thread.currentThread().isInterrupted())return;
+    for(boolean extended:new boolean[]{false,true}){
+     String key=guideKey(item,extended);GuideData cached=guideCache.get(key);
+     if(cached==null||!freshGuide(cached,extended))continue;
+     List<Programme> extra=regionalGuide.lookup(region,item.name,item.epgId,extended);
+     if(!extra.isEmpty())synchronized(guideCache){guideCache.put(key,new GuideData(mergeGuide(cached.shows,extra),cached.extended));}
+    }
+   }
+   ui.post(()->{
+    if(token!=screenToken||isFinishing()||isDestroyed())return;
+    if(!full&&!stopped&&page.equals("Live TV")){
+     if(right!=null&&right.getAdapter() instanceof LiveGuideRows)((LiveGuideRows)right.getAdapter()).refreshVisible(right);
+     if(highlightedGuideItem!=null&&region.equals(regionForChannel(highlightedGuideItem)))loadEpg(highlightedGuideItem);
+    }
+    if(regionalGuideRefresh!=null)regionalGuideRefresh.accept(region);
+   });
+  });}catch(RejectedExecutionException ignored){}
+ }
  RegionalGuide regionalGuide;
  Item highlightedGuideItem;
  Runnable pendingGuideFocus;
  int guideRequest;
  Dialog guideDialog;
- Runnable regionalGuideRefresh;
+ java.util.function.Consumer<String> regionalGuideRefresh;
  final Runnable refreshEpg=new Runnable(){public void run(){if(!stopped&&!full&&page.equals("Live TV")&&highlightedGuideItem!=null&&epg!=null)loadEpg(highlightedGuideItem);else if(!stopped&&page.equals("Live TV"))ui.postDelayed(this,60000);}};
  static class Programme{String title,description,rawStart,rawEnd;long start,end;}
+ static final long GUIDE_PREVIEW_TTL=10L*60*1000,GUIDE_FULL_TTL=15L*60*1000;
  static class GuideData{final List<Programme> shows;final long fetched=System.currentTimeMillis();final boolean extended;GuideData(List<Programme>s,boolean x){shows=s;extended=x;}}
  final ThreadPoolExecutor posterIo=new ThreadPoolExecutor(3,3,30,TimeUnit.SECONDS,new ArrayBlockingQueue<Runnable>(64),backgroundWorkers("SharkPosters"),new ThreadPoolExecutor.AbortPolicy());
  final android.util.LruCache<String,String> posterUrls=new android.util.LruCache<>(500);
@@ -274,7 +304,7 @@ public class MainActivity extends Activity {
  @Override public void onLowMemory(){super.onLowMemory();clearCatalogue();posterCache.evictAll();posterUrls.evictAll();invalidateGuideCache();posterIo.purge();rowGuideIo.purge();if(!page.equals("Home"))PremiumMockupHome.trimArtwork();}
  static class Item { String id,name,ext,art="",year="",tmdb="",epgId="",epgRegion=""; Item(String i,String n,String e){id=i;name=n;ext=e;} }
  interface Work<T>{T run()throws Exception;} interface Done<T>{void run(T t);} interface Pick{void run(Item i,int p);}
- @Override public void onCreate(Bundle b){super.onCreate(b);posterDisk=new PosterDiskCache(getCacheDir());posterIo.allowCoreThreadTimeOut(true);rowGuideIo.allowCoreThreadTimeOut(true);if(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice()){posterCache.resize(16*1024*1024);guideCache.resize(2400);}getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);prefs=getSharedPreferences("clean_shark_sky",0);boolean freshPlaybackProfile=!prefs.getBoolean("baseline_reset_50043",false);regionalGuide=new RegionalGuide(this,()->ui.post(()->{if(isFinishing()||isDestroyed())return;invalidateGuideCache();if(!full&&!stopped&&page.equals("Live TV")){if(right!=null&&right.getAdapter() instanceof LiveGuideRows)((LiveGuideRows)right.getAdapter()).refreshVisible(right);if(highlightedGuideItem!=null)loadEpg(highlightedGuideItem);if(regionalGuideRefresh!=null)regionalGuideRefresh.run();}}));if(!prefs.getBoolean("baseline_reset_50043",false)){restorePlaybackDefaults();prefs.edit().putBoolean("baseline_reset_50043",true).apply();}if(!prefs.getBoolean("refresh_policy_50060",false)){prefs.edit().putBoolean("match_frame_rate",true).putBoolean("refresh_policy_50060",true).apply();}if(!prefs.getBoolean("native_range_50068",false)){android.content.SharedPreferences.Editor migration=prefs.edit().putBoolean("native_range_50068",true);if("Prefer SDR".equals(prefs.getString("range_live","Auto")))migration.putString("range_live","Auto");if("Prefer SDR".equals(prefs.getString("range_vod","Auto")))migration.putString("range_vod","Auto");migration.apply();}if(!prefs.getBoolean("decoder_sdr_50069",false)){prefs.edit().putBoolean("decoder_sdr_50069",true).putString("range_live","Prefer SDR").apply();}if(!prefs.getBoolean("sdr_full_range_50137",false)){android.content.SharedPreferences.Editor rangeFix=prefs.edit().putBoolean("sdr_full_range_50137",true);String savedLiveRange=prefs.getString("range_live",null);if(savedLiveRange==null||"Prefer SDR".equals(savedLiveRange))rangeFix.putString("range_live","SDR Full");rangeFix.apply();}if(!prefs.getBoolean("hdr_vod_50140",false)){prefs.edit().putBoolean("hdr_vod_50140",true).putString("range_vod","Auto").apply();}if(freshPlaybackProfile)applyFamilyPlaybackProfile();if(!prefs.getBoolean("family_playback_50400",false)){prefs.edit().putBoolean("family_playback_50400",true).putBoolean("default_live_engine",false).putBoolean("match_frame_rate",true).putInt("live_startup_buffer_ms",500).putString("stream_network_engine","OkHttp").putString("format","auto_v2").putString("range_live","SDR Full").putString("range_vod","Auto").apply();}server=prefs.getString("server","");user=prefs.getString("user","");pass=ProviderCredentialStore.load(prefs);migrateLegacyFavorites(server,user);if(pass.isEmpty())server="";liveExt=PlaybackRecoveryPolicy.defaultLiveFormat(prefs.getString("format","auto"));download=prefs.getLong("download",-1);uiRegular=PremiumVisuals.font(this,false);uiMedium=PremiumVisuals.font(this,true);uiLight=uiRegular;applyDisplayMode();StreamTransport.prepare(this,networkEngine());startupLogin=true;login("Home");}
+ @Override public void onCreate(Bundle b){super.onCreate(b);posterDisk=new PosterDiskCache(getCacheDir());posterIo.allowCoreThreadTimeOut(true);rowGuideIo.allowCoreThreadTimeOut(true);if(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice()){posterCache.resize(16*1024*1024);guideCache.resize(2400);}getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);prefs=getSharedPreferences("clean_shark_sky",0);boolean freshPlaybackProfile=!prefs.getBoolean("baseline_reset_50043",false);regionalGuide=new RegionalGuide(this,region->ui.post(()->refreshRegionalGuideCaches(region)));if(!prefs.getBoolean("baseline_reset_50043",false)){restorePlaybackDefaults();prefs.edit().putBoolean("baseline_reset_50043",true).apply();}if(!prefs.getBoolean("refresh_policy_50060",false)){prefs.edit().putBoolean("match_frame_rate",true).putBoolean("refresh_policy_50060",true).apply();}if(!prefs.getBoolean("native_range_50068",false)){android.content.SharedPreferences.Editor migration=prefs.edit().putBoolean("native_range_50068",true);if("Prefer SDR".equals(prefs.getString("range_live","Auto")))migration.putString("range_live","Auto");if("Prefer SDR".equals(prefs.getString("range_vod","Auto")))migration.putString("range_vod","Auto");migration.apply();}if(!prefs.getBoolean("decoder_sdr_50069",false)){prefs.edit().putBoolean("decoder_sdr_50069",true).putString("range_live","Prefer SDR").apply();}if(!prefs.getBoolean("sdr_full_range_50137",false)){android.content.SharedPreferences.Editor rangeFix=prefs.edit().putBoolean("sdr_full_range_50137",true);String savedLiveRange=prefs.getString("range_live",null);if(savedLiveRange==null||"Prefer SDR".equals(savedLiveRange))rangeFix.putString("range_live","SDR Full");rangeFix.apply();}if(!prefs.getBoolean("hdr_vod_50140",false)){prefs.edit().putBoolean("hdr_vod_50140",true).putString("range_vod","Auto").apply();}if(freshPlaybackProfile)applyFamilyPlaybackProfile();if(!prefs.getBoolean("family_playback_50400",false)){prefs.edit().putBoolean("family_playback_50400",true).putBoolean("default_live_engine",false).putBoolean("match_frame_rate",true).putInt("live_startup_buffer_ms",500).putString("stream_network_engine","OkHttp").putString("format","auto").putString("range_live","SDR Full").putString("range_vod","Auto").apply();}server=prefs.getString("server","");user=prefs.getString("user","");pass=ProviderCredentialStore.load(prefs);migrateLegacyFavorites(server,user);if(pass.isEmpty())server="";liveExt=PlaybackRecoveryPolicy.defaultLiveFormat(prefs.getString("format","auto"));download=prefs.getLong("download",-1);uiRegular=PremiumVisuals.font(this,false);uiMedium=PremiumVisuals.font(this,true);uiLight=uiRegular;applyDisplayMode();StreamTransport.prepare(this,networkEngine());startupLogin=true;login("Home");}
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
  void keepScreenOn(boolean enabled){if(enabled)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
@@ -452,14 +482,14 @@ public class MainActivity extends Activity {
  }
  void applyFamilyPlaybackProfile(){
   // The default profile uses Custom ExoPlayer and full-resolution SDR on Android 10+.
-  prefs.edit().putBoolean("default_live_engine",false).putBoolean("match_frame_rate",true).putInt("live_startup_buffer_ms",500).putString("stream_network_engine","OkHttp").putString("format","auto_v2").putString("range_live","SDR Full").putString("range_vod","Auto").apply();liveExt="auto_v2";
+  prefs.edit().putBoolean("default_live_engine",false).putBoolean("match_frame_rate",true).putInt("live_startup_buffer_ms",500).putString("stream_network_engine","OkHttp").putString("format","auto").putString("range_live","SDR Full").putString("range_vod","Auto").apply();liveExt="auto";
  }
  void restorePlaybackDefaults(){
   prefs.edit().remove("display_mode").remove("resize_mode").remove("audio_lang").remove("text_lang").remove("subtitles_on").remove("show_codec_info").remove("match_frame_rate").remove("live_startup_buffer_ms").remove("stream_network_engine").remove("range_live").remove("range_vod").remove("format").putBoolean("default_live_engine",false).apply();
   decoderPrefs().edit().clear().apply();applyFamilyPlaybackProfile();StreamTransport.prepare(this,networkEngine());
  }
  void resetVisualSettings(){
-  new AlertDialog.Builder(this).setTitle("Reset playback and display preferences?").setMessage("Restore the family profile: Custom ExoPlayer, OkHttp network baseline, Auto Detect V2 (TS then HLS then DASH when the provider supports it), 500 ms Live TV startup buffer, automatic Live FPS, Force SDR for Live TV and Auto / native HDR passthrough for Movies / Series. Xtream login and favourites will be kept.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,n)->{restorePlaybackDefaults();applyDisplayMode();settings();}).show();
+  new AlertDialog.Builder(this).setTitle("Reset playback and display preferences?").setMessage("Restore the family profile: Custom ExoPlayer, OkHttp network baseline, Auto Detect (HLS then TS then DASH when the provider supports it), 500 ms Live TV startup buffer, automatic Live FPS, Force SDR for Live TV and Auto / native HDR passthrough for Movies / Series. Xtream login and favourites will be kept.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,n)->{restorePlaybackDefaults();applyDisplayMode();settings();}).show();
  }
  void settings(){
   page="Settings";screen("Settings");
@@ -652,7 +682,7 @@ public class MainActivity extends Activity {
     }
     synchronized(guideCache){
      for(Map.Entry<String,GuideData> e:guideCache.snapshot().entrySet())
-      if(wall-e.getValue().fetched>=10L*60*1000)guideCache.remove(e.getKey());
+      if(wall-e.getValue().fetched>=(e.getValue().extended?GUIDE_FULL_TTL:GUIDE_PREVIEW_TTL))guideCache.remove(e.getKey());
     }
     io.purge();epgIo.purge();rowGuideIo.purge();posterIo.purge();
     if(trimPosters&&posterIo.getActiveCount()==0&&posterIo.getQueue().isEmpty())posterCache.trimToSize(12*1024*1024);
@@ -749,18 +779,18 @@ public class MainActivity extends Activity {
  }
  void tmdbSettings(){page="Settings";screen("TMDB artwork");EditText key=field("TMDB v3 key (optional override)",prefs.getString("tmdb_override",""),129);status=text(tmdbKey().isEmpty()?"No TMDB key configured":"TMDB configured · high resolution posters",14);body.addView(status);LinearLayout r=row();button(r,"Save",()->{String v=key.getText().toString().trim();if(!v.isEmpty()&&!v.matches("[a-fA-F0-9]{32}")){msg("Invalid TMDB v3 key");return;}prefs.edit().putString("tmdb_override",v).apply();posterUrls.evictAll();posterCache.evictAll();tmdbSettings();});button(r,"Refresh artwork",()->{posterUrls.evictAll();posterCache.evictAll();io.execute(()->{posterDisk.clear(false);ui.post(()->msg("Artwork cache cleared"));});});button(r,"Back",this::settings);body.addView(r);}
  String tmdbKey(){String v=prefs.getString("tmdb_override","").trim();return v.isEmpty()?BuildConfig.TMDB_API_KEY:v;}
- void liveFormatSettings(){String[] labels={"Auto Detect (HLS -> TS -> DASH)","Auto Detect V2 (TS -> HLS -> DASH)","M3U8 / HLS","MPEG-TS (.ts)","MPEG-DASH (.mpd)"};String[] values={"auto","auto_v2","m3u8","ts","mpd"};int selected=Arrays.asList(values).indexOf(liveExt);new AlertDialog.Builder(this).setTitle("Live TV stream format").setSingleChoiceItems(labels,selected,(d,n)->{liveExt=values[n];prefs.edit().putString("format",liveExt).commit();d.dismiss();playbackSettings();}).setNegativeButton("Cancel",null).show();}
+ void liveFormatSettings(){String[] labels={"Auto Detect (HLS -> TS -> DASH)","M3U8 / HLS","MPEG-TS (.ts)","MPEG-DASH (.mpd)"};String[] values={"auto","m3u8","ts","mpd"};int selected=Arrays.asList(values).indexOf(liveExt);new AlertDialog.Builder(this).setTitle("Live TV stream format").setSingleChoiceItems(labels,selected,(d,n)->{liveExt=values[n];prefs.edit().putString("format",liveExt).commit();d.dismiss();playbackSettings();}).setNegativeButton("Cancel",null).show();}
  void playbackSettings(){
   page="Settings";screen("Playback & display");
-  LinearLayout extra=row();button(extra,"Live format: "+(liveExt.equals("auto_v2")?"Auto Detect V2":liveExt.equals("auto")?"Auto Detect":liveExt.toUpperCase(Locale.ROOT)),this::liveFormatSettings);button(extra,"TMDB artwork",this::tmdbSettings);body.addView(extra);
+  LinearLayout extra=row();button(extra,"Live format: "+(liveExt.equals("auto")?"Auto Detect":liveExt.toUpperCase(Locale.ROOT)),this::liveFormatSettings);button(extra,"TMDB artwork",this::tmdbSettings);body.addView(extra);
   LinearLayout r=row();button(r,"Subtitles: "+(prefs.getBoolean("subtitles_on",true)?"On":"Off"),()->{prefs.edit().putBoolean("subtitles_on",!prefs.getBoolean("subtitles_on",true)).apply();playbackSettings();});
   button(r,"Codec info: "+(prefs.getBoolean("show_codec_info",false)?"On":"Off"),()->{prefs.edit().putBoolean("show_codec_info",!prefs.getBoolean("show_codec_info",false)).apply();playbackSettings();});body.addView(r);
   LinearLayout r2=row();int mode=prefs.getInt("resize_mode",0);button(r2,"Picture: "+(mode==3?"Stretch":mode==4?"Zoom":"Fit"),()->{prefs.edit().putInt("resize_mode",mode==0?3:mode==3?4:0).apply();playbackSettings();});
   button(r2,"Audio: "+prefs.getString("audio_lang","Automatic"),()->languageDialog("audio_lang","Preferred audio language"));button(r2,"Text: "+prefs.getString("text_lang","Automatic"),()->languageDialog("text_lang","Preferred subtitle language"));body.addView(r2);
-  LinearLayout range=row();button(range,"Live TV: "+rangeName(rangeFor(true)),()->rangeSettings(true));button(range,"Movies / Series: "+rangeName(rangeFor(false)),()->rangeSettings(false));body.addView(range);
+  LinearLayout range=row();button(range,"Live TV: "+(Build.VERSION.SDK_INT>=29?"Force SDR":"SDR-only channels"),()->rangeSettings(true));button(range,"Movies / Series: "+rangeName(rangeFor(false)),()->rangeSettings(false));body.addView(range);
   TextView hint=text("Auto preserves source resolution and range. Force SDR requests full-resolution ExoPlayer tone mapping; panel output must be verified.",13);body.addView(hint);
   LinearLayout r3=row();button(r3,"Display mode",this::displayDialog);button(r3,"Clear remembered decoders",()->{decoderPrefs().edit().clear().apply();msg("Decoder memory cleared.");});body.addView(r3);
-  LinearLayout rate=row();button(rate,"Playback engine: "+(defaultLiveEngine()?"Default ExoPlayer":"Custom"),()->{prefs.edit().putBoolean("default_live_engine",!defaultLiveEngine()).apply();playbackSettings();});button(rate,"Live FPS (custom): "+(prefs.getBoolean("match_frame_rate",true)?"Auto":"Off"),()->{prefs.edit().putBoolean("match_frame_rate",!prefs.getBoolean("match_frame_rate",true)).apply();playbackSettings();});button(rate,"Live buffer: "+(defaultLiveEngine()?"Stock":liveStartupBufferMs()+" ms"),this::liveBufferSettings);body.addView(rate);
+  LinearLayout rate=row();button(rate,"Playback engine: Custom (Live SDR)",()->msg("Custom ExoPlayer is required to keep Live TV in SDR."));button(rate,"Live FPS (custom): "+(prefs.getBoolean("match_frame_rate",true)?"Auto":"Off"),()->{prefs.edit().putBoolean("match_frame_rate",!prefs.getBoolean("match_frame_rate",true)).apply();playbackSettings();});button(rate,"Live buffer: "+(defaultLiveEngine()?"Stock":liveStartupBufferMs()+" ms"),this::liveBufferSettings);body.addView(rate);
   LinearLayout net=row();button(net,"Stream network: "+networkEngine(),this::networkSettings);body.addView(net);
   displayStatus=text(displaySummary(),14);body.addView(displayStatus);
   LinearLayout back=row();button(back,"Reset playback defaults",this::resetVisualSettings);button(back,"Back",this::settings);body.addView(back);r.getChildAt(0).requestFocus();
@@ -777,10 +807,11 @@ public class MainActivity extends Activity {
   int[] values={100,250,500,750,2500};String[] labels={"Experimental (100 ms)","Ultra Fast (250 ms)","Fast (500 ms)","Balanced (750 ms)","IBO 4.3 buffer profile (2500 ms / 5 s recovery)"};int selected=liveStartupBufferMs()==2500?4:liveStartupBufferMs()==750?3:liveStartupBufferMs()==500?2:liveStartupBufferMs()==100?0:1;
   new AlertDialog.Builder(this).setTitle("Live TV startup buffer (HLS / TS / DASH)").setSingleChoiceItems(labels,selected,(d,n)->{prefs.edit().putInt("live_startup_buffer_ms",values[n]).apply();d.dismiss();playbackSettings();}).setNegativeButton("Cancel",null).show();
  }
- boolean defaultLiveEngine(){return prefs.getBoolean("default_live_engine",false);}
- String rangeFor(boolean live){return !defaultLiveEngine()&&Build.VERSION.SDK_INT>=29&&prefs.getString(live?"range_live":"range_vod","Auto").equals("SDR Full")?"SDR Full":"Auto";}
+ boolean defaultLiveEngine(){return false;}
+ String rangeFor(boolean live){if(live)return Build.VERSION.SDK_INT>=29?"SDR Full":"Auto";return Build.VERSION.SDK_INT>=29&&prefs.getString("range_vod","Auto").equals("SDR Full")?"SDR Full":"Auto";}
  String rangeName(String mode){return mode.equals("SDR Full")?"Force SDR":"Auto / native";}
  void rangeSettings(boolean live){
+  if(live){msg(Build.VERSION.SDK_INT>=29?"Live TV is locked to Force SDR. Movies and Series retain Auto / Native HDR.":"This Android version cannot tone-map HDR Live TV. HDR channels will be blocked; SDR channels remain available.");return;}
   if(defaultLiveEngine()){new AlertDialog.Builder(this).setTitle("Default ExoPlayer").setMessage("Default mode uses native picture output. Switch Playback engine to Custom to change SDR/HDR preferences.").setPositiveButton("OK",null).show();return;}
   String[] choices=Build.VERSION.SDK_INT>=29?new String[]{"Auto / native (full resolution)","Force SDR (full resolution)"}:new String[]{"Auto / native (full resolution)"};String[] values=Build.VERSION.SDK_INT>=29?new String[]{"Auto","SDR Full"}:new String[]{"Auto"};
   new AlertDialog.Builder(this).setTitle(live?"Live TV picture mode":"Movie and series picture mode").setSingleChoiceItems(choices,Arrays.asList(values).indexOf(rangeFor(live)),(d,n)->{prefs.edit().putString(live?"range_live":"range_vod",values[n]).apply();d.dismiss();playbackSettings();}).setNegativeButton("Cancel",null).show();
@@ -1132,7 +1163,7 @@ public class MainActivity extends Activity {
  }
  static Future<?> submitGuide(ThreadPoolExecutor pool,Runnable work){GuideTask task=new GuideTask(work);pool.execute(task);return task;}
  static String getGuide(String url)throws Exception{return readProvider(GUIDE_HTTP,url,"SharkSky/5",4*1024*1024);}
- static boolean freshGuide(GuideData d,boolean extended){return d!=null&&System.currentTimeMillis()-d.fetched<180000&&(!extended||d.extended);}
+ static boolean freshGuide(GuideData d,boolean extended){return d!=null&&System.currentTimeMillis()-d.fetched<(extended?GUIDE_FULL_TTL:GUIDE_PREVIEW_TTL)&&(!extended||d.extended);}
  GuideData cachedGuide(String key,Item item,String fullUrl,String shortUrl,String zone,boolean extended,boolean force)throws Exception{
   long epoch=guideEpoch;java.util.concurrent.locks.ReentrantLock lock=guideLocks[(key.hashCode()&Integer.MAX_VALUE)%guideLocks.length];lock.lockInterruptibly();try{
    GuideData cached=guideCache.get(key);if(!force&&freshGuide(cached,extended))return cached;
@@ -1145,7 +1176,7 @@ public class MainActivity extends Activity {
   try{shows=parseGuide(getGuide(extended?fullUrl:shortUrl),zone);fullLoaded=extended&&!shows.isEmpty();}catch(Exception ignored){}
   if(Thread.currentThread().isInterrupted())throw new InterruptedException();
   GuideData first=new GuideData(shows,fullLoaded);
-  if(extended||currentProgramme(first,now)==null||nextProgramme(first,now)==null){
+  if(GuideFetchPolicy.shouldFetchFallback(extended,shows.isEmpty(),currentProgramme(first,now)==null,nextProgramme(first,now)==null)){
    try{List<Programme> more=parseGuide(getGuide(extended?shortUrl:fullUrl),zone);if(!more.isEmpty()){shows=mergeGuide(shows,more);if(!extended)fullLoaded=true;}}catch(Exception ignored){}
   }
   if(Thread.currentThread().isInterrupted())throw new InterruptedException();
@@ -1189,7 +1220,7 @@ public class MainActivity extends Activity {
   if(epg==null||i==null||stopped||full)return;highlightedGuideItem=i;if(!defaultLiveEngine()&&page.equals("Live TV")&&SystemClock.elapsedRealtime()<epgQuietUntil){if(pendingGuideFocus!=null)ui.removeCallbacks(pendingGuideFocus);cancelPreviewGuideJob();epgToken++;GuideData saved=guideCache.get(guideKey(i,false));if(saved!=null)paintPreviewGuide(i,saved);else epg.setText(i.name+"\nLoading programme information…");int generation=screenToken;pendingGuideFocus=()->{pendingGuideFocus=null;if(generation==screenToken&&!full&&highlightedGuideItem==i)loadEpg(i);};ui.postDelayed(pendingGuideFocus,Math.max(50,epgQuietUntil-SystemClock.elapsedRealtime()));return;}if(pendingGuideFocus!=null){ui.removeCallbacks(pendingGuideFocus);pendingGuideFocus=null;}ui.removeCallbacks(refreshEpg);ui.postDelayed(refreshEpg,60000);
   int req=++epgToken,token=screenToken;String key=guideKey(i,false),fullUrl=api("get_simple_data_table","&stream_id="+enc(i.id)),shortUrl=api("get_short_epg","&stream_id="+enc(i.id)+"&limit=12"),zone=prefs.getString("epg_zone","");
   cancelPreviewGuideJob();
-  if(programmeProgress!=null)programmeProgress.setVisibility(View.INVISIBLE);GuideData cached=guideCache.get(key);if(cached!=null){paintPreviewGuide(i,cached);if(System.currentTimeMillis()-cached.fetched<180000)return;}else epg.setText(i.name+"\nLoading programme information…");
+  if(programmeProgress!=null)programmeProgress.setVisibility(View.INVISIBLE);GuideData cached=guideCache.get(key);if(cached!=null){paintPreviewGuide(i,cached);if(freshGuide(cached,false))return;}else epg.setText(i.name+"\nLoading programme information…");
   previewGuideJob=submitGuide(epgIo,()->{try{GuideData data=cachedGuide(key,i,fullUrl,shortUrl,zone,false,false);if(Thread.currentThread().isInterrupted())return;ui.post(()->{if(token!=screenToken||req!=epgToken||stopped||full||isFinishing())return;paintPreviewGuide(i,data);});}
    catch(Exception e){ui.post(()->{if(token==screenToken&&req==epgToken&&!stopped&&!full&&epg!=null&&cached==null)epg.setText(i.name+"\nProgramme information unavailable");});}});
  }
@@ -1233,7 +1264,7 @@ public class MainActivity extends Activity {
    String key=guideKey(i,false),zone=prefs.getString("epg_zone",""),fullUrl=api("get_simple_data_table","&stream_id="+enc(i.id)),shortUrl=api("get_short_epg","&stream_id="+enc(i.id)+"&limit=16");
    GuideData d=guideCache.get(key);if(timeline){GuideData ext=guideCache.get(guideKey(i,true));if(ext!=null)d=ext;}
    final boolean extended=timeline&&(from>System.currentTimeMillis()+2*GUIDE_SLOT||from+6*GUIDE_SLOT<System.currentTimeMillis());
-   if(!force&&d!=null&&System.currentTimeMillis()-d.fetched<180000&&(!extended||d.extended)){paint(h,d,false);return;}
+   if(!force&&freshGuide(d,extended)){paint(h,d,false);return;}
    paint(h,d,d==null);if(!requestNetwork)return;int token=screenToken;final GuideData previous=d;final String requestKey=extended?guideKey(i,true):key;
    try{h.job=submitGuide(rowGuideIo,()->{try{GuideData result=cachedGuide(requestKey,i,fullUrl,shortUrl,zone,extended,force);if(Thread.currentThread().isInterrupted())return;ui.post(()->{if(disposed||token!=screenToken||h.item!=i||h.request!=request||isFinishing())return;paint(h,result,false);});}
    catch(Exception e){ui.post(()->{if(!disposed&&token==screenToken&&h.item==i&&h.request==request&&!isFinishing())paint(h,previous,false);});}});}catch(RejectedExecutionException e){h.job=null;paint(h,previous,false);}
@@ -1241,7 +1272,7 @@ public class MainActivity extends Activity {
   @Override public void onBindViewHolder(H h,int position){bindGuide(h,data.get(position),false,h.root.isAttachedToWindow());}
   @Override public void onViewRecycled(H h){h.request++;if(h.job!=null){h.job.cancel(true);h.job=null;rowGuideIo.purge();}h.item=null;h.guide=null;super.onViewRecycled(h);}
   @Override public void onViewDetachedFromWindow(H h){h.request++;if(h.job!=null){h.job.cancel(true);rowGuideIo.purge();}h.job=null;super.onViewDetachedFromWindow(h);}
-  @Override public void onViewAttachedToWindow(H h){super.onViewAttachedToWindow(h);if(h.item!=null&&(h.job==null||h.job.isCancelled())){boolean extended=timeline&&(from>System.currentTimeMillis()+2*GUIDE_SLOT||from+6*GUIDE_SLOT<System.currentTimeMillis());if(h.guide==null||System.currentTimeMillis()-h.guide.fetched>=180000||(extended&&!h.guide.extended))bindGuide(h,h.item,false);}}
+  @Override public void onViewAttachedToWindow(H h){super.onViewAttachedToWindow(h);if(h.item!=null&&(h.job==null||h.job.isCancelled())){boolean extended=timeline&&(from>System.currentTimeMillis()+2*GUIDE_SLOT||from+6*GUIDE_SLOT<System.currentTimeMillis());if(!freshGuide(h.guide,extended))bindGuide(h,h.item,false);}}
   @Override public void onDetachedFromRecyclerView(RecyclerView list){disposed=true;super.onDetachedFromRecyclerView(list);}
   @Override public int getItemCount(){return data.size();}
   void refreshVisible(RecyclerView list){ArrayList<H> visible=new ArrayList<>();for(int n=0;n<list.getChildCount();n++){RecyclerView.ViewHolder holder=list.getChildViewHolder(list.getChildAt(n));if(holder instanceof LiveGuideRows.H){H h=(H)holder;if(h.item!=null)visible.add(h);}}visible.sort((a,b)->Boolean.compare(b.root.hasFocus(),a.root.hasFocus()));for(H h:visible)bindGuide(h,h.item,false);}
@@ -1262,7 +1293,7 @@ public class MainActivity extends Activity {
   Runnable headerUpdate=()->{header.removeAllViews();TextView label=text(new java.text.SimpleDateFormat("EEE d MMM",Locale.getDefault()).format(new Date(start[0])),13);header.addView(label,new LinearLayout.LayoutParams(0,-1,1.15f));LinearLayout times=row();header.addView(times,new LinearLayout.LayoutParams(0,-1,3f));for(int i=0;i<6;i++){TextView t=text(formatGuideTime(start[0]+i*GUIDE_SLOT,""),13);t.setTextColor(UI_ACCENT);times.addView(t,new LinearLayout.LayoutParams(0,-1,1));}};
   Runnable change=()->{adapter.from=start[0];headerUpdate.run();adapter.refreshVisible(channels);};
   LinearLayout actions=row();button(actions,"Earlier",()->{start[0]-=3*GUIDE_SLOT;change.run();});button(actions,"Now",()->{long t=System.currentTimeMillis();start[0]=t-t%GUIDE_SLOT;change.run();});button(actions,"Later",()->{start[0]+=3*GUIDE_SLOT;change.run();});button(actions,"Close",dialog::dismiss);layout.addView(actions);
-  regionalGuideRefresh=()->{if(dialog.isShowing())adapter.refreshVisible(channels);};headerUpdate.run();dialog.setContentView(layout);dialog.setOnDismissListener(d->{regionalGuideRefresh=null;adapter.disposed=true;channels.setAdapter(null);if(guideDialog==dialog)guideDialog=null;});dialog.show();
+  regionalGuideRefresh=region->{if(dialog.isShowing())adapter.refreshVisible(channels);};headerUpdate.run();dialog.setContentView(layout);dialog.setOnDismissListener(d->{regionalGuideRefresh=null;adapter.disposed=true;channels.setAdapter(null);if(guideDialog==dialog)guideDialog=null;});dialog.show();
   if(dialog.getWindow()!=null){dialog.getWindow().setLayout(-1,-1);dialog.getWindow().getDecorView().setSystemUiVisibility(5894);}
   focusAt(channels,Math.min(Math.max(itemPos,0),channelList.size()-1));
  }
@@ -1281,7 +1312,7 @@ public class MainActivity extends Activity {
   List<Item> channelList=new ArrayList<>(items);
   channels.setAdapter(new Rows(channelList,(item,n)->{choice[0]=item;loadFullGuide(dialog,item,label,entries,scroll,false);}));
   LinearLayout actions=row();button(actions,"Refresh guide",()->loadFullGuide(dialog,choice[0],label,entries,scroll,true));button(actions,"Back to grid",()->{dialog.dismiss();openGuide();});layout.addView(actions);
-  regionalGuideRefresh=()->{if(dialog.isShowing())loadFullGuide(dialog,choice[0],label,entries,scroll,true);};dialog.setContentView(layout);dialog.setOnDismissListener(d->{regionalGuideRefresh=null;guideRequest++;cancelFullGuideJob();if(guideDialog==dialog)guideDialog=null;});dialog.show();
+  regionalGuideRefresh=region->{if(dialog.isShowing()&&region.equals(regionForChannel(choice[0])))loadFullGuide(dialog,choice[0],label,entries,scroll,false);};dialog.setContentView(layout);dialog.setOnDismissListener(d->{regionalGuideRefresh=null;guideRequest++;cancelFullGuideJob();if(guideDialog==dialog)guideDialog=null;});dialog.show();
   if(dialog.getWindow()!=null){dialog.getWindow().setLayout(-1,-1);dialog.getWindow().getDecorView().setSystemUiVisibility(5894);}
   int index=0;for(int n=0;n<channelList.size();n++)if(channelList.get(n).id.equals(choice[0].id)){index=n;break;}
   focusAt(channels,index);loadFullGuide(dialog,choice[0],label,entries,scroll,false);
@@ -1308,7 +1339,7 @@ public class MainActivity extends Activity {
  void loadFullGuide(Dialog dialog,Item item,TextView label,LinearLayout entries,ScrollView scroll,boolean force){
   int req=++guideRequest;cancelFullGuideJob();
   String key=guideKey(item,true),fullUrl=api("get_simple_data_table","&stream_id="+enc(item.id)),shortUrl=api("get_short_epg","&stream_id="+enc(item.id)+"&limit=24"),zone=prefs.getString("epg_zone","");
-  GuideData cached=guideCache.get(key);if(!force&&cached!=null&&System.currentTimeMillis()-cached.fetched<180000){showFullGuide(item,cached,label,entries,scroll);return;}
+  GuideData cached=guideCache.get(key);if(!force&&freshGuide(cached,true)){showFullGuide(item,cached,label,entries,scroll);return;}
   label.setText(item.name+"  •  Loading schedule…");entries.removeAllViews();
   fullGuideJob=submitGuide(epgIo,()->{try{GuideData data=cachedGuide(key,item,fullUrl,shortUrl,zone,true,force);if(Thread.currentThread().isInterrupted())return;ui.post(()->{if(req!=guideRequest||!dialog.isShowing()||isFinishing())return;showFullGuide(item,data,label,entries,scroll);});}
    catch(Exception e){ui.post(()->{if(req!=guideRequest||!dialog.isShowing())return;if(cached!=null)showFullGuide(item,cached,label,entries,scroll);else label.setText(item.name+"  •  Schedule unavailable. Try Refresh guide.");});}});
@@ -1527,7 +1558,25 @@ public class MainActivity extends Activity {
    void startWatch(){if(!stock&&(vod||page.equals("Live TV"))){decoderWatch=watch;ui.postDelayed(watch,750);}if(page.equals("Live TV")){stopLiveHealth();liveHealthWatch=liveWatch;ui.postDelayed(liveHealthWatch,2000);}}
 
 
-    @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,Player.PositionInfo newPosition,int reason){if(reason==Player.DISCONTINUITY_REASON_SEEK){probe.closeStall();probe.health.reset();}}
+    boolean hdrLiveBlocked;
+   @Override public void onTracksChanged(Tracks tracks){
+    if(!page.equals("Live TV")||Build.VERSION.SDK_INT>=29||sdrPath==0||hdrLiveBlocked)return;
+    for(Tracks.Group group:tracks.getGroups()){
+     if(group.getType()!=C.TRACK_TYPE_VIDEO)continue;
+     for(int n=0;n<group.length;n++)if(group.isTrackSelected(n)&&isHdr(group.getTrackFormat(n))){
+      hdrLiveBlocked=true;
+      ui.post(()->{
+       if(player!=p||playbackProbe!=probe||recovering||stopped)return;
+       Item alternative=matchingSdrFeed(i);
+       if(alternative!=null){restart("HDR Live TV blocked; switching to matched SDR channel",0,-1,alternative);return;}
+       p.pause();p.stop();playbackDiagnostics="HDR Live TV blocked on this Android version";
+       msg("HDR Live TV is blocked on this device. Choose an SDR channel or use Android 10 or newer for Force SDR conversion.");
+      });
+      return;
+     }
+    }
+   }
+   @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,Player.PositionInfo newPosition,int reason){if(reason==Player.DISCONTINUITY_REASON_SEEK){probe.closeStall();probe.health.reset();}}
    @Override public void onPlaybackStateChanged(int state){if(player!=p||playbackProbe!=probe)return;if(state==Player.STATE_READY&&startupReadyMs<0)startupReadyMs=SystemClock.elapsedRealtime()-startupBeginMs;if(state==Player.STATE_BUFFERING&&firstFrame&&p.getPlayWhenReady()&&!vod&&probe.stallStart<0){probe.rebuffers++;probe.stallStart=SystemClock.elapsedRealtime();}else if(state!=Player.STATE_BUFFERING){probe.closeStall();if(fast)updateAdaptiveBuffer(i,probe,false);}}
    @Override public void onPlayWhenReadyChanged(boolean ready,int reason){if(!ready){probe.closeStall();probe.health.reset();}}
    @Override public void onRenderedFirstFrame(){
@@ -1558,14 +1607,14 @@ public class MainActivity extends Activity {
     int responseCode=-1;for(Throwable cause=e.getCause();cause!=null;cause=cause.getCause())if(cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException){responseCode=((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)cause).responseCode;break;}
     boolean parserFailure=e.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED||e.errorCode==PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED||e.errorCode==PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED||e.errorCode==PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED;
     String attemptedFormat=PlaybackRecoveryPolicy.liveFormatForRequest(liveExt,recoveryFormatOverride);String alternateFormat=PlaybackRecoveryPolicy.alternateLiveFormat(liveExt,attemptedFormat);
-    if(PlaybackRecoveryPolicy.shouldTryFormatFallback(parserFailure,responseCode)&&PlaybackRecoveryPolicy.canRetryFormat(page.equals("Live TV"),p.getPlayWhenReady(),recoveryFormatAttempts,alternateFormat,liveExt.equalsIgnoreCase("auto")||liveExt.equalsIgnoreCase("auto_v2"))){recoveryFormatAttempts++;recoveryFormatOverride=alternateFormat;retryPlaybackTransport(host,i,fullscreen,firstFrame?Math.max(0,p.getCurrentPosition()):position,"Stream format fallback: "+alternateFormat);return;}
+    if(PlaybackRecoveryPolicy.shouldTryFormatFallback(parserFailure,responseCode)&&PlaybackRecoveryPolicy.canRetryFormat(page.equals("Live TV"),p.getPlayWhenReady(),recoveryFormatAttempts,alternateFormat,liveExt.equalsIgnoreCase("auto"))){recoveryFormatAttempts++;recoveryFormatOverride=alternateFormat;retryPlaybackTransport(host,i,fullscreen,firstFrame?Math.max(0,p.getCurrentPosition()):position,"Stream format fallback: "+alternateFormat);return;}
     if(probe.alternate&&!stock&&!stopped){recover("Matched SDR feed unavailable",0);return;}
     if(stock||stopped||!decoderError||(!vod&&sdrPath!=0)){ui.removeCallbacks(watch);msg("Playback failed: "+e.getErrorCodeName());return;}
     recover(e.getErrorCodeName(),firstFrame?Math.max(0,p.getCurrentPosition()):position);
    }
    void recover(String reason,long resume){
-    if(sdrPath==0&&attempt>=1){Item alternative=matchingSdrFeed(i);if(alternative!=null){android.util.Log.w("SharkPlayback","Force SDR GPU path failed; using unique matched SDR feed "+alternative.id);restart("Force SDR fallback to matched SDR feed",resume,-1,alternative);return;}ui.removeCallbacks(watch);recovering=true;playbackDiagnostics="Force SDR unavailable: "+reason+" · No unique SDR alternative";msg("Force SDR could not start. No uniquely matched SDR channel was found; select Auto to use native output.");return;}
-    if(probe.alternate){ui.removeCallbacks(watch);recovering=true;playbackDiagnostics="Matched SDR alternative failed: "+reason;msg("The matched SDR channel could not play. Select Auto or choose another channel.");return;}
+    if(sdrPath==0&&attempt>=1){Item alternative=matchingSdrFeed(i);if(alternative!=null){android.util.Log.w("SharkPlayback","Force SDR GPU path failed; using unique matched SDR feed "+alternative.id);restart("Force SDR fallback to matched SDR feed",resume,-1,alternative);return;}ui.removeCallbacks(watch);recovering=true;playbackDiagnostics="Force SDR unavailable: "+reason+" · No unique SDR alternative";msg("Force SDR could not start. Playback stopped to prevent HDR output. Try another SDR channel.");return;}
+    if(probe.alternate){ui.removeCallbacks(watch);recovering=true;playbackDiagnostics="Matched SDR alternative failed: "+reason;msg("The matched SDR channel could not play. Playback stopped to prevent HDR output. Choose another SDR channel.");return;}
 
     if(player!=p||playbackProbe!=probe||recovering||stopped)return;
     recovering=true;ui.removeCallbacks(watch);
@@ -1582,7 +1631,7 @@ public class MainActivity extends Activity {
 
      if(attempt==0&&!cachedFirst){decoderAvoidName=activeDecoder;attachExo(host,i,wasFull,1,resume,false,sdrPath);}
      else if(attempt==1&&cachedFirst)attachExo(host,i,wasFull,0,resume,true,sdrPath);
-     else if(sdrPath>=0){msg("SDR playback unavailable. Select Auto to retry without conversion.");}
+     else if(sdrPath>=0){msg("SDR playback unavailable. Playback stopped to prevent HDR output.");}
      else attachNative(host,i,resume);
     };ui.postDelayed(decoderRetry,500);
    }
@@ -1627,7 +1676,7 @@ public class MainActivity extends Activity {
   if(rangeButton!=null){ViewGroup group=(ViewGroup)rangeButton.getParent();if(group!=null)group.removeView(rangeButton);rangeButton=null;}
   if(video!=null)video.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)null);
  }
- String rangeLabel(){return rangeName(rangeFor(page.equals("Live TV")));}
+ String rangeLabel(){return page.equals("Live TV")?(Build.VERSION.SDK_INT>=29?"Force SDR":"SDR-only channels"):rangeName(rangeFor(false));}
  TextView playerAction(LinearLayout bar,String label,Runnable action){
   TextView b=text(label,13);b.setTypeface(uiMedium);b.setGravity(Gravity.CENTER);b.setPadding(dp(12),0,dp(12),0);b.setBackground(playerGlass());premiumHomeFocus(b);b.setFocusable(true);b.setClickable(true);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(37));lp.setMargins(dp(3),0,dp(3),0);bar.addView(b,lp);b.setOnClickListener(v->action.run());return b;
@@ -1673,7 +1722,7 @@ public class MainActivity extends Activity {
   LinearLayout panel=col();panel.setPadding(dp(12),dp(12),dp(12),dp(12));panel.setBackground(bg(0xea122d5d,0xf2061330,0xff50a7ff,1));panel.setFocusable(false);
   FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(238),-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL);lp.rightMargin=dp(18);host.addView(panel,lp);playerDetails=panel;
   GuideData cached=guideCache.get(guideKey(item,false));paintPlayerDetails(panel,item,cached);panel.setVisibility(pv.isControllerFullyVisible()?View.VISIBLE:View.GONE);
-  if(cached==null||System.currentTimeMillis()-cached.fetched>180000){
+  if(!freshGuide(cached,false)){
    final String a=api("get_simple_data_table","&stream_id="+enc(item.id)),b=api("get_short_epg","&stream_id="+enc(item.id)+"&limit=12"),zone=prefs.getString("epg_zone",""),key=guideKey(item,false);
    playerGuideJob=submitGuide(epgIo,()->{try{GuideData result=cachedGuide(key,item,a,b,zone,false,false);if(Thread.currentThread().isInterrupted())return;ui.post(()->{if(playerDetails==panel&&video==pv&&full){paintPlayerDetails(panel,item,result);}});}catch(Exception ignored){}});
   }
@@ -1714,7 +1763,7 @@ public class MainActivity extends Activity {
  void choosePlayerRange(Item item){
   String[] choices=Build.VERSION.SDK_INT>=29?new String[]{"Auto / native (full resolution)","Force SDR (full resolution)"}:new String[]{"Auto / native (full resolution)"};
   String[] values=Build.VERSION.SDK_INT>=29?new String[]{"Auto","SDR Full"}:new String[]{"Auto"};
-  boolean live=page.equals("Live TV");if(defaultLiveEngine()){new AlertDialog.Builder(this).setTitle("Default ExoPlayer").setMessage("Native picture output. To change SDR/HDR, select Custom in Playback settings.").setPositiveButton("Close",null).show();return;}int current=Arrays.asList(values).indexOf(rangeFor(live));
+  boolean live=page.equals("Live TV");if(live){msg(Build.VERSION.SDK_INT>=29?"Live TV picture is locked to Force SDR.":"HDR Live TV is blocked on this Android version.");return;}if(defaultLiveEngine()){new AlertDialog.Builder(this).setTitle("Default ExoPlayer").setMessage("Native picture output. To change SDR/HDR, select Custom in Playback settings.").setPositiveButton("Close",null).show();return;}int current=Arrays.asList(values).indexOf(rangeFor(live));
   new AlertDialog.Builder(this).setTitle("Video dynamic range").setSingleChoiceItems(choices,current,(dialog,n)->{
    dialog.dismiss();String range=values[n];if(range.equals(rangeFor(live)))return;
    prefs.edit().putString(live?"range_live":"range_vod",range).apply();

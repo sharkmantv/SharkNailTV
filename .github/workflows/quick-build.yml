@@ -1,4 +1,4 @@
-name: SharkNailTV 5.3.0 consolidated playback and EPG build
+name: SharkNailTV 5.4.0 family stability build
 on:
   push:
     branches: ['quick/5.1.36', 'quick/5.1.37', 'quick/5.1.38', 'quick/5.1.39', 'quick/5.1.40', 'quick/5.1.41', 'release/5.2.0', 'release/5.2.1', 'release/5.3.0', 'release/5.4.0']
@@ -8,6 +8,7 @@ on:
       - 'ci/RefreshMatchTest.java'
       - 'ci/PlaybackRecoveryPolicyTest.java'
       - 'ci/RegionalGuideNamesTest.java'
+      - 'ci/GuideFetchPolicyTest.java'
       - 'ci/AdaptiveBufferPolicyTest.java'
       - 'ci/CodecPreferencePolicyTest.java'
       - 'README.md'
@@ -46,7 +47,7 @@ jobs:
           from pathlib import Path
           base=os.environ['KIT_BASE']
           changed=subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines()
-          allowed=lambda p:p.startswith('app/src/main/java/') or p.startswith('.github/workflows/') or p in ('app/build.gradle.kts','app/src/main/AndroidManifest.xml','README.md') or p in ('ci/RefreshMatchTest.java','ci/PlaybackRecoveryPolicyTest.java','ci/RegionalGuideNamesTest.java','ci/AdaptiveBufferPolicyTest.java','ci/CodecPreferencePolicyTest.java','ci/SdrStreamMatchTest.java','ci/SdrFrameSlotTest.java','ci/PqPreviewLutTest.java','ci/prepare_wave_login.py','ci/artwork/wave_login_source.b64','ci/artwork/sky-shark-approved-artwork.zip','ci/artwork/jeweled_gold_shark_sky_emblem.png','ci/artwork/neon_shark_tv_launcher_logo.png')
+          allowed=lambda p:p.startswith('app/src/main/java/') or p.startswith('.github/workflows/') or p in ('app/build.gradle.kts','app/src/main/AndroidManifest.xml','README.md') or p in ('ci/RefreshMatchTest.java','ci/PlaybackRecoveryPolicyTest.java','ci/RegionalGuideNamesTest.java','ci/GuideFetchPolicyTest.java','ci/AdaptiveBufferPolicyTest.java','ci/CodecPreferencePolicyTest.java','ci/SdrStreamMatchTest.java','ci/SdrFrameSlotTest.java','ci/PqPreviewLutTest.java','ci/prepare_wave_login.py','ci/artwork/wave_login_source.b64','ci/artwork/sky-shark-approved-artwork.zip','ci/artwork/jeweled_gold_shark_sky_emblem.png','ci/artwork/neon_shark_tv_launcher_logo.png')
           assert all(map(allowed,changed)), 'Quick build only supports Java and version changes; use full workflow for other files: '+str([p for p in changed if not allowed(p)])
           gradle=Path('app/build.gradle.kts').read_text()
           old=subprocess.check_output(['git','show',base+':app/build.gradle.kts'],text=True)
@@ -78,6 +79,8 @@ jobs:
           java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.PlaybackRecoveryPolicyTest
            javac -d "$RUNNER_TEMP/sdr-tests" app/src/main/java/com/example/xtreamtv/RegionalGuideNames.java ci/RegionalGuideNamesTest.java
            java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.RegionalGuideNamesTest
+           javac -d "$RUNNER_TEMP/sdr-tests" app/src/main/java/com/example/xtreamtv/GuideFetchPolicy.java ci/GuideFetchPolicyTest.java
+           java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.GuideFetchPolicyTest
           java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.AdaptiveBufferPolicyTest
           java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.CodecPreferencePolicyTest
           java -cp "$RUNNER_TEMP/sdr-tests" com.example.xtreamtv.SdrCadenceTest

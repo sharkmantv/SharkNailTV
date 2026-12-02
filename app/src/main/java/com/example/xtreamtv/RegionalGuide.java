@@ -15,8 +15,8 @@ final class RegionalGuide {
  static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).callTimeout(120,TimeUnit.SECONDS).followSslRedirects(false).build();
  final File dir;final ExecutorService worker=Executors.newSingleThreadExecutor();
  final Set<String> pending=new HashSet<>();final Map<String,Long> retry=new HashMap<>();
- final Runnable changed;volatile boolean closed,busy;volatile Call active;
- RegionalGuide(Context context,Runnable changed){dir=new File(context.getCacheDir(),"regional-epg-v2");this.changed=changed;}
+ final java.util.function.Consumer<String> changed;volatile boolean closed,busy;volatile Call active;
+ RegionalGuide(Context context,java.util.function.Consumer<String> changed){dir=new File(context.getCacheDir(),"regional-epg-v2");this.changed=changed;}
  File file(String region){return new File(dir,region+".db");}
  synchronized void ensure(String region){
   if(closed||busy||RegionalGuideNames.file(region).isEmpty()||pending.contains(region))return;
@@ -27,7 +27,7 @@ final class RegionalGuide {
   try{worker.execute(()->{boolean ok=false,cancelled=false;try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);download(region);ok=true;}
    catch(InterruptedException e){cancelled=true;}
     catch(Exception e){android.util.Log.w("SharkEPG","Regional "+region+" unavailable: "+e.getClass().getSimpleName());}
-   finally{synchronized(this){pending.remove(region);if(!cancelled)retry.put(region,System.currentTimeMillis()+(ok?DAY:3600000L));}if(ok&&!closed)changed.run();}
+   finally{synchronized(this){pending.remove(region);if(!cancelled)retry.put(region,System.currentTimeMillis()+(ok?DAY:3600000L));}if(ok&&!closed)changed.accept(region);}
   });}catch(RejectedExecutionException ignored){pending.remove(region);}
  }
  synchronized void setBusy(boolean value){busy=value;if(value&&active!=null)active.cancel();}
