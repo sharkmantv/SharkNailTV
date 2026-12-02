@@ -1,3 +1,4 @@
+# SponsorBlock patch CI is isolated to the dedicated TizenTube PR job below.
 name: Build SharkNailTV APK
 
 on:
