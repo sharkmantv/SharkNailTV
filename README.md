@@ -1,6 +1,6 @@
-# SharkNailTV 5.4.0
+# SharkNailTV 5.4.1
 
-Family stability release based on 5.3.0.
+Family maintenance release based on 5.4.0. Includes fail-closed OTA manifest validation and CI coverage.
 
 ## Family defaults (applied once on first 5.4.0 launch)
 - Custom ExoPlayer (the only selectable engine so Live TV SDR processing cannot be bypassed)
