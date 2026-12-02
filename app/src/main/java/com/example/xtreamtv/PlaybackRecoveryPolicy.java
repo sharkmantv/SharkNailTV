@@ -9,8 +9,7 @@ final class PlaybackRecoveryPolicy {
   return null;
  }
  static String defaultLiveFormat(String saved){
-  if(saved==null||saved.isEmpty()||"auto".equalsIgnoreCase(saved))return "auto";
-  if("auto_v2".equalsIgnoreCase(saved))return "auto_v2";
+  if(saved==null||saved.isEmpty()||"auto".equalsIgnoreCase(saved)||"auto_v2".equalsIgnoreCase(saved))return "auto";
   if("ts".equalsIgnoreCase(saved))return "ts";
   if("mpd".equalsIgnoreCase(saved))return "mpd";
   return "m3u8";
@@ -18,12 +17,10 @@ final class PlaybackRecoveryPolicy {
  static String liveFormatForRequest(String selection,String override){
   if(isLiveFormat(override))return override.toLowerCase(java.util.Locale.ROOT);
   if("ts".equalsIgnoreCase(selection)||"mpd".equalsIgnoreCase(selection))return selection.toLowerCase(java.util.Locale.ROOT);
-  if("auto_v2".equalsIgnoreCase(selection))return "ts";
   return "m3u8";
  }
  static boolean isLiveFormat(String value){return "m3u8".equalsIgnoreCase(value)||"ts".equalsIgnoreCase(value)||"mpd".equalsIgnoreCase(value);}
  static String alternateLiveFormat(String selection,String current){
-  if("auto_v2".equalsIgnoreCase(selection)){if("ts".equalsIgnoreCase(current))return "m3u8";if("m3u8".equalsIgnoreCase(current))return "mpd";return null;}
   if("auto".equalsIgnoreCase(selection)){if("m3u8".equalsIgnoreCase(current))return "ts";if("ts".equalsIgnoreCase(current))return "mpd";return null;}
   if("m3u8".equalsIgnoreCase(current))return "ts";
   if("ts".equalsIgnoreCase(current)||"mpd".equalsIgnoreCase(current))return "m3u8";
