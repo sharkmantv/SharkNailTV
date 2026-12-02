@@ -1,0 +1,122 @@
+name: Build patched TizenTube Cobalt SponsorBlock userscript
+
+on:
+  push:
+    branches:
+      - tizentube-build
+    paths:
+      - '.github/workflows/tizentube-sponsorblock.yml'
+      - 'tizentube-patch/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tizentube-sponsorblock-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out patch and build workflow
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch pinned upstream TizenTube source
+        run: |
+          set -euo pipefail
+          git clone https://github.com/reisxd/TizenTube.git upstream
+          git -C upstream checkout f99945a84ff767bf14ad8c1146e8e3fd49a3d628
+          node -e "const p=require('./upstream/package.json'); if(p.version!=='1.15.2') throw new Error('Unexpected upstream version: '+p.version); console.log('Pinned TizenTube',p.version)"
+
+      - name: Apply SponsorBlock fixes
+        run: |
+          set -euo pipefail
+          cp tizentube-patch/sponsorblock.js upstream/mods/features/sponsorblock.js
+          cp tizentube-patch/sponsorblockPolicy.js upstream/mods/features/sponsorblockPolicy.js
+          cp tizentube-patch/adblock.js upstream/mods/features/adblock.js
+          cp tizentube-patch/settings.js upstream/mods/ui/settings.js
+          node --check upstream/mods/features/sponsorblock.js
+          node --check upstream/mods/features/sponsorblockPolicy.js
+          node --check upstream/mods/features/adblock.js
+          node --check upstream/mods/ui/settings.js
+
+      - name: Test SponsorBlock scheduling policy
+        run: node tizentube-patch/sponsorblockPolicy.test.mjs
+
+      - name: Build the patched userscript
+        working-directory: upstream/mods
+        run: |
+          npm ci
+          npm run build
+          test -s ../dist/userScript.js
+          node --check ../dist/userScript.js
+
+      - name: Check out the TV userscript hosting branch
+        uses: actions/checkout@v4
+        with:
+          ref: tv
+          path: deploy
+
+      - name: Publish built userscript and corresponding GPL source
+        env:
+          UPSTREAM_SHA: f99945a84ff767bf14ad8c1146e8e3fd49a3d628
+        run: |
+          set -euo pipefail
+          cp upstream/dist/userScript.js deploy/tiz.js
+          mkdir -p deploy/source
+          cp upstream/mods/features/sponsorblock.js deploy/source/sponsorblock.js
+          cp upstream/mods/features/sponsorblockPolicy.js deploy/source/sponsorblockPolicy.js
+          cp upstream/mods/features/adblock.js deploy/source/adblock.js
+          cp upstream/mods/ui/settings.js deploy/source/settings.js
+          cp upstream/LICENSE deploy/LICENSE-TizenTube.txt
+          cat > deploy/README-TizenTube-SponsorBlock.md <<EOF
+          # TizenTube Cobalt SponsorBlock patch
+
+          This branch hosts the patched userscript consumed by the custom TizenTube Cobalt 2.0.3 ARM build.
+
+          - Upstream project: https://github.com/reisxd/TizenTube
+          - Upstream version: 1.15.2
+          - Pinned upstream commit: \${UPSTREAM_SHA}
+          - License: GPL-3.0-only (see LICENSE-TizenTube.txt)
+
+          ## Changes
+
+          - Keeps the automatic SponsorBlock timer alive across frequent HTML video timeupdate events instead of restarting its countdown on every event.
+          - Runs automatic skipping independently of timeline overlay creation.
+          - Handles playback seeks and segments that are already in progress.
+          - Makes enabled sponsor segments automatic; other categories can still be configured for manual-only skipping.
+          - Includes the corresponding modified source files in source/.
+
+          This is an unofficial community patch and is not affiliated with the upstream maintainers.
+          EOF
+          git -C deploy config user.name "github-actions[bot]"
+          git -C deploy config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C deploy add tiz.js source LICENSE-TizenTube.txt README-TizenTube-SponsorBlock.md
+          if ! git -C deploy diff --cached --quiet; then
+            git -C deploy commit -m "Publish SponsorBlock automatic-skip fix"
+            git -C deploy push origin HEAD:tv
+          fi
+
+      - name: Verify the hosted userscript endpoint
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-delay 3 --retry-all-errors \
+            'https://raw.githubusercontent.com/sharkmantv/SharkNailTV/tv/tiz.js?v=2.0.3' \
+            --output "$RUNNER_TEMP/hosted-userScript.js"
+          cmp upstream/dist/userScript.js "$RUNNER_TEMP/hosted-userScript.js"
+          node --check "$RUNNER_TEMP/hosted-userScript.js"
+
+      - name: Upload built userscript artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tizentube-cobalt-sponsorblock-1.15.2
+          path: upstream/dist/userScript.js
+          if-no-files-found: error
+          retention-days: 30
