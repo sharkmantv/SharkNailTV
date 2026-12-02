@@ -278,7 +278,6 @@
   }
 
   function startSponsorBlockFallback() {
-    normalizeManualSponsorSetting();
     window.addEventListener('hashchange', syncVideo);
     window.addEventListener('popstate', syncVideo);
     syncVideo();
@@ -288,6 +287,7 @@
   }
 
   function loadUpstreamTizenTube() {
+    normalizeManualSponsorSetting();
     var script = document.createElement('script');
     script.async = false;
     script.src = ORIGINAL_USERSCRIPT;
