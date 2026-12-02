@@ -3,6 +3,7 @@ name: Build patched TizenTube Cobalt SponsorBlock userscript
 on:
   push:
     branches:
+      - main
       - tizentube-build
     paths:
       - '.github/workflows/tizentube-sponsorblock.yml'
