@@ -6,7 +6,7 @@ android {
     buildFeatures { buildConfig = true }
     namespace = "com.example.xtreamtv"
     compileSdkVersion("android-37.0")
-    defaultConfig { applicationId = "com.example.xtreamtv"; minSdk = 24; targetSdk = 35; versionCode = 50400; versionName = "5.4.0"; buildConfigField("String", "TMDB_API_KEY", "\"\"") }
+    defaultConfig { applicationId = "com.example.xtreamtv"; minSdk = 24; targetSdk = 35; versionCode = 50401; versionName = "5.4.1"; buildConfigField("String", "TMDB_API_KEY", "\"\"") }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 dependencies {
