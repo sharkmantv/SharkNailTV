@@ -1050,7 +1050,7 @@ public class MainActivity extends Activity {
  class Posters extends RecyclerView.Adapter<Posters.H>{
   final List<Item> data;final Pick pick;final String type;int cardHeight;
   Posters(List<Item>d,Pick p,String t,int height){data=d;pick=p;type=t;cardHeight=height;}
-  class H extends RecyclerView.ViewHolder{ImageView art;TextView title;Future<?> job;Runnable retryTask;Item bound;volatile boolean artworkComplete;H(LinearLayout v,ImageView a,TextView t){super(v);art=a;title=t;}}
+  class H extends RecyclerView.ViewHolder{ImageView art;TextView title;Future<?> job;Runnable retryTask;Item bound;volatile boolean artworkComplete,artworkLoading;H(LinearLayout v,ImageView a,TextView t){super(v);art=a;title=t;}}
   @Override public H onCreateViewHolder(ViewGroup parent,int viewType){
    LinearLayout v=col();v.setPadding(dp(3),dp(3),dp(3),dp(3));v.setFocusable(true);v.setClickable(true);v.setBackground(posterFocus());premiumHomeFocus(v);
    FrameLayout frame=new FrameLayout(MainActivity.this);v.addView(frame,new LinearLayout.LayoutParams(-1,-1));ImageView a=new ImageView(MainActivity.this);a.setScaleType(ImageView.ScaleType.CENTER_CROP);a.setBackgroundColor(0xff0b1529);frame.addView(a,new FrameLayout.LayoutParams(-1,-1));
@@ -1059,14 +1059,15 @@ public class MainActivity extends Activity {
    H h=new H(v,a,t);v.setOnFocusChangeListener((view,focused)->{if(focused&&h.bound!=null&&status!=null)status.setText(h.bound.name);});
    v.setOnClickListener(view->{int i=h.getBindingAdapterPosition();if(i>=0&&i<data.size())pick.run(data.get(i),i);});return h;
   }
-  void cancelPoster(H h){if(h.retryTask!=null){h.itemView.removeCallbacks(h.retryTask);h.retryTask=null;}if(h.job!=null){h.job.cancel(true);h.job=null;posterIo.purge();}}
-  @Override public void onBindViewHolder(H h,int pos){ViewGroup.LayoutParams lp=h.itemView.getLayoutParams();if(lp!=null&&lp.height!=cardHeight){lp.height=cardHeight;h.itemView.setLayoutParams(lp);}Item i=data.get(pos);boolean sameItem=h.bound==i;cancelPoster(h);if(!sameItem){h.artworkComplete=false;h.art.setAlpha(1f);h.art.setImageDrawable(null);h.title.setVisibility(View.VISIBLE);}h.bound=i;h.title.setText(i.name);h.itemView.setContentDescription(i.name);if(h.itemView.hasFocus()&&status!=null)status.setText(i.name);int token=screenToken;String key=tmdbKey();
+  void cancelPoster(H h){if(h.retryTask!=null){h.itemView.removeCallbacks(h.retryTask);h.retryTask=null;}if(h.job!=null){h.job.cancel(true);h.job=null;posterIo.purge();}h.artworkLoading=false;}
+  @Override public void onBindViewHolder(H h,int pos){ViewGroup.LayoutParams lp=h.itemView.getLayoutParams();if(lp!=null&&lp.height!=cardHeight){lp.height=cardHeight;h.itemView.setLayoutParams(lp);}Item i=data.get(pos);boolean sameItem=h.bound==i;if(!sameItem){cancelPoster(h);h.artworkComplete=false;h.art.setAlpha(1f);h.art.setImageDrawable(null);h.title.setVisibility(View.VISIBLE);}h.bound=i;h.title.setText(i.name);h.itemView.setContentDescription(i.name);if(h.itemView.hasFocus()&&status!=null)status.setText(i.name);if(sameItem&&(h.artworkComplete||h.artworkLoading))return;int token=screenToken;String key=tmdbKey();
    String known=posterUrls.get(key+"|"+type+"|"+i.tmdb+"|"+i.name+"|"+yearOf(i));android.graphics.Bitmap hit=posterCache.get(known==null||known.isEmpty()?i.art:known);if(hit!=null){h.art.setImageBitmap(hit);h.title.setVisibility(View.GONE);if(known!=null||key.isEmpty()){h.artworkComplete=true;return;}}
-   if(!h.artworkComplete)loadPoster(h,i,token,key,0);
+   if(!h.artworkComplete&&!h.artworkLoading)loadPoster(h,i,token,key,0);
   }
   void paintPoster(H h,Item i,int token,android.graphics.Bitmap b){if(b!=null&&!Thread.currentThread().isInterrupted())ui.post(()->{if(h.bound==i&&token==screenToken&&!isFinishing()){h.art.setImageBitmap(b);h.title.setVisibility(View.GONE);}});}
    void loadPoster(H h,Item i,int token,String key,int retry){
-    if(h.bound!=i||token!=screenToken||isFinishing()||h.artworkComplete)return;
+    if(h.bound!=i||token!=screenToken||isFinishing()||h.artworkComplete||h.artworkLoading)return;
+    h.artworkLoading=true;
     try{h.job=submitGuide(posterIo,()->{
      try{
       String cacheKey=key+"|"+type+"|"+i.tmdb+"|"+i.name+"|"+yearOf(i);
@@ -1074,12 +1075,12 @@ public class MainActivity extends Activity {
       if(cached!=null){paintPoster(h,i,token,cached);return;}
       try{paintPoster(h,i,token,posterBitmap(i.art));}catch(Exception ignored){}
       if(!key.isEmpty()&&!Thread.currentThread().isInterrupted())try{String best=artwork(i,type,key);if(!best.equals(i.art))paintPoster(h,i,token,posterBitmap(best));}catch(Exception ignored){}
-     }finally{if(!Thread.currentThread().isInterrupted())ui.post(()->{if(h.bound==i&&token==screenToken)h.artworkComplete=true;});}
-    });}catch(RejectedExecutionException busy){if(retry<8){h.retryTask=()->{h.retryTask=null;loadPoster(h,i,token,key,retry+1);};h.itemView.postDelayed(h.retryTask,250);}}
+     }finally{if(!Thread.currentThread().isInterrupted())ui.post(()->{if(h.bound==i&&token==screenToken){h.artworkLoading=false;h.artworkComplete=true;h.job=null;}});}
+    });}catch(RejectedExecutionException busy){h.artworkLoading=false;if(retry<8){h.retryTask=()->{h.retryTask=null;loadPoster(h,i,token,key,retry+1);};h.itemView.postDelayed(h.retryTask,250);}}
    }
-   @Override public void onViewRecycled(H h){cancelPoster(h);h.bound=null;h.artworkComplete=false;h.art.setAlpha(1f);h.art.setImageDrawable(null);super.onViewRecycled(h);}
+   @Override public void onViewRecycled(H h){cancelPoster(h);h.bound=null;h.artworkComplete=false;h.artworkLoading=false;h.art.setAlpha(1f);h.art.setImageDrawable(null);super.onViewRecycled(h);}
    @Override public void onViewDetachedFromWindow(H h){cancelPoster(h);super.onViewDetachedFromWindow(h);}
-   @Override public void onViewAttachedToWindow(H h){super.onViewAttachedToWindow(h);if(h.bound!=null&&!h.artworkComplete&&(h.job==null||h.job.isDone()||h.job.isCancelled()))loadPoster(h,h.bound,screenToken,tmdbKey(),0);}
+   @Override public void onViewAttachedToWindow(H h){super.onViewAttachedToWindow(h);if(h.bound!=null&&!h.artworkComplete&&!h.artworkLoading)loadPoster(h,h.bound,screenToken,tmdbKey(),0);}
   public int getItemCount(){return data.size();}
  }
  void focusAt(RecyclerView r,int p){if(r==null||r.getAdapter()==null||r.getAdapter().getItemCount()==0)return;final int token=screenToken;final RecyclerView.Adapter<?> adapter=r.getAdapter();int i=Math.max(0,Math.min(p,adapter.getItemCount()-1));r.scrollToPosition(i);r.post(()->{if(token!=screenToken||r.getAdapter()!=adapter||!r.isAttachedToWindow())return;RecyclerView.ViewHolder h=r.findViewHolderForAdapterPosition(i);if(h!=null)h.itemView.requestFocus();else r.requestFocus();});}
