@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: tizentube-sponsorblock-\${{ github.ref }}
+  group: tizentube-sponsorblock-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -83,7 +83,7 @@ jobs:
 
           - Upstream project: https://github.com/reisxd/TizenTube
           - Upstream version: 1.15.2
-          - Pinned upstream commit: \${UPSTREAM_SHA}
+          - Pinned upstream commit: ${UPSTREAM_SHA}
           - License: GPL-3.0-only (see LICENSE-TizenTube.txt)
 
           ## Changes
