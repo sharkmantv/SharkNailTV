@@ -1,3 +1,4 @@
+# Includes the isolated TizenTube Cobalt userscript build job.
 name: SharkNailTV family build and version-independent OTA
 on:
   push:
