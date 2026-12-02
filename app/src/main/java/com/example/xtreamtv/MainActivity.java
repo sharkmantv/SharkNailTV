@@ -1927,7 +1927,14 @@ public class MainActivity extends Activity {
     JSONArray assets=j.optJSONArray("assets");
     if(!version.matches("v[0-9]+\\.[0-9]+\\.[0-9]+")||assets==null||assets.length()!=1)throw new IOException("Invalid update manifest");
     JSONObject apk=assets.getJSONObject(0);
-    if(!"SharkNailTV.apk".equals(apk.optString("name"))||!apk.optString("digest").matches("sha256:[a-fA-F0-9]{64}"))throw new IOException("Invalid manifest checksum");
+    if(!UpdateManifestPolicy.isExpectedApkAsset(
+        version.replaceFirst("^v", ""),
+        apk.optString("name"),
+        apk.optString("browser_download_url"),
+        apk.optLong("size", -1),
+        apk.optString("digest", ""))) {
+     throw new IOException("Invalid manifest checksum or APK asset");
+    }
     return j;
    }finally{con.disconnect();}
   }catch(Exception e){directFailure=e;}
