@@ -10,9 +10,11 @@ on:
       - 'quick/5.1.41'
       - 'release/**'
       - 'feature/version-independent-ota'
+      - 'feature/audit-5.4.1'
     paths:
       - 'app/src/main/java/**'
       - 'app/build.gradle.kts'
+      - 'app/src/main/AndroidManifest.xml'
       - '.gitignore'
       - 'tmdb.properties'
       - 'settings.gradle.kts'
