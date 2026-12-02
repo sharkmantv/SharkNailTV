@@ -1946,7 +1946,23 @@ public class MainActivity extends Activity {
    con.setRequestProperty("Accept","application/vnd.github+json");
    int code=con.getResponseCode();
    if(code!=200)throw new IOException("GitHub API HTTP "+code);
-   return new JSONObject(readUpdateMetadata(con));
+   JSONObject fallback=new JSONObject(readUpdateMetadata(con));
+   String fallbackVersion=fallback.optString("tag_name").replaceFirst("^v","");
+   JSONArray fallbackAssets=fallback.optJSONArray("assets");
+   JSONObject fallbackApk=null;
+   if(fallbackAssets!=null)for(int n=0;n<fallbackAssets.length();n++){
+    JSONObject asset=fallbackAssets.optJSONObject(n);
+    if(asset!=null&&"SharkNailTV.apk".equals(asset.optString("name"))){fallbackApk=asset;break;}
+   }
+   if(fallbackApk==null||!UpdateManifestPolicy.isExpectedApkAsset(
+       fallbackVersion,
+       fallbackApk.optString("name"),
+       fallbackApk.optString("browser_download_url"),
+       fallbackApk.optLong("size",-1),
+       fallbackApk.optString("digest",""))){
+    throw new IOException("Invalid GitHub release APK asset");
+   }
+   return fallback;
   }catch(Exception e){throw new IOException("Manifest "+updateError(directFailure)+" / "+updateError(e));}
   finally{if(con!=null)con.disconnect();}
  }
