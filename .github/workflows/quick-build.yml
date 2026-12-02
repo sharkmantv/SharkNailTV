@@ -37,6 +37,7 @@ jobs:
     outputs:
       version_code: ${{ steps.version.outputs.version_code }}
       version_name: ${{ steps.version.outputs.version_name }}
+      publish_ota: ${{ steps.baseline.outputs.publish_ota }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -456,6 +457,7 @@ jobs:
           path: SharkNailTV.apk
           if-no-files-found: error
       - name: Retrieve latest published APK for direct upgrade
+        id: baseline
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -470,9 +472,18 @@ jobs:
           test "$cert" = '14fea534b29f1196c0a2fcb0618cde8f6391ad6e9153a941fd8c86e3cb0fca96'
           prior_code=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$baseline_apk" | sed -n "s/.*versionCode='\([0-9][0-9]*\)'.*/\1/p")
           test -n "$prior_code"
-          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then test "$VERSION_CODE" -gt "$prior_code"; else test "$VERSION_CODE" -ge "$prior_code"; fi
+          candidate_tag="v${VERSION_NAME}"
+          if [[ "$VERSION_CODE" -gt "$prior_code" ]]; then
+            publish_ota=true
+          elif [[ "$VERSION_CODE" -eq "$prior_code" && "$candidate_tag" == "$baseline_tag" ]]; then
+            publish_ota=false
+          else
+            echo "Refusing OTA: versionCode must increase beyond the latest published release." >&2
+            exit 1
+          fi
           echo "PRIOR_VERSION_CODE=$prior_code" >> "$GITHUB_ENV"
           echo "OTA_BASELINE_TAG=$baseline_tag" >> "$GITHUB_ENV"
+          echo "publish_ota=$publish_ota" >> "$GITHUB_OUTPUT"
       - name: Enable emulator acceleration
         run: if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
       - name: Short direct upgrade and launch test
@@ -607,7 +618,7 @@ jobs:
           cmp update.json live-update.json
 
   publish-family-ota:
-    if: startsWith(github.ref, 'refs/heads/release/')
+    if: startsWith(github.ref, 'refs/heads/release/') && needs.build.outputs.publish_ota == 'true'
     needs: build
     runs-on: ubuntu-latest
     permissions:
