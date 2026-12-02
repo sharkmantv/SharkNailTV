@@ -324,11 +324,11 @@ class SponsorBlockHandler {
       const skipName = barTypes[segment.category]?.name || segment.category;
       console.info(this.videoID, 'Skipping', segment);
 
-      const wasSkippedBefore = this.skippedCategories.get(segment.UUID);
+      const wasSkippedBefore = this.skippedCategories.get(segmentKey);
       if (wasSkippedBefore) {
         wasSkippedBefore.count++;
         wasSkippedBefore.lastSkipped = Date.now();
-        this.skippedCategories.set(segment.UUID, wasSkippedBefore);
+        this.skippedCategories.set(segmentKey, wasSkippedBefore);
 
         if (wasSkippedBefore.lastSkipped - wasSkippedBefore.firstSkipped < 1000) {
           if (!wasSkippedBefore.hasShownToast && configRead('enableSponsorBlockToasts')) {
@@ -337,12 +337,12 @@ class SponsorBlockHandler {
               count: wasSkippedBefore.count
             }));
             wasSkippedBefore.hasShownToast = true;
-            this.skippedCategories.set(segment.UUID, wasSkippedBefore);
+            this.skippedCategories.set(segmentKey, wasSkippedBefore);
           }
           return;
         }
       } else {
-        this.skippedCategories.set(segment.UUID, {
+        this.skippedCategories.set(segmentKey, {
           count: 1,
           firstSkipped: Date.now(),
           lastSkipped: Date.now(),
