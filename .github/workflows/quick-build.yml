@@ -24,6 +24,7 @@ on:
       - 'ci/GuideFetchPolicyTest.java'
       - 'ci/AdaptiveBufferPolicyTest.java'
       - 'ci/CodecPreferencePolicyTest.java'
+      - 'ci/UpdateManifestPolicyTest.java'
       - 'README.md'
       - '.github/workflows/quick-build.yml'
       - 'ci/artwork/neon_shark_tv_launcher_logo.png'
@@ -103,6 +104,11 @@ jobs:
           with open(os.environ['GITHUB_ENV'],'a') as f:f.write(f'VERSION_CODE={code}\nVERSION_NAME={name}\n')
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write(f'version_code={code}\nversion_name={name}\n')
           PY
+      - name: Test OTA manifest validation
+        run: |
+          mkdir -p "$RUNNER_TEMP/ota-tests"
+          javac -d "$RUNNER_TEMP/ota-tests" app/src/main/java/com/example/xtreamtv/UpdateManifestPolicy.java ci/UpdateManifestPolicyTest.java
+          java -ea -cp "$RUNNER_TEMP/ota-tests" com.example.xtreamtv.UpdateManifestPolicyTest
       - name: Test SDR feed matching
         run: |
           mkdir -p "$RUNNER_TEMP/sdr-tests"
