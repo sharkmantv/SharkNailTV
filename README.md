@@ -25,3 +25,9 @@ Provider EPG remains primary. Regional XMLTV supplements cover UK, USA, Canada, 
 
 ## Validation
 CI checks playback/format policies, regional name matching, EPG fetch policy, APK compilation/signing, and emulator install/upgrade launch. Real-provider format availability, VPN routing on the family's actual VPN app, Live SDR output on each TV, VOD HDR, EPG completeness, audio sync and long-session stability still require device/provider testing.
+
+## 5.4.1 audit candidate
+
+- Adds fail-closed validation for the OTA APK asset name, release URL, version, size and SHA-256 digest.
+- Adds automated tests for valid and invalid OTA manifests.
+- The audit branch is build-only; OTA publication is restricted to release branches after all checks pass.
