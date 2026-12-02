@@ -80,7 +80,11 @@ jobs:
           current_media3=media3_dependencies(gradle)
           baseline_media3=media3_dependencies(old)
           assert current_media3, 'No Media3 dependencies found'
-          assert current_media3.keys()==baseline_media3.keys(), 'Media3 module set changed; review new modules explicitly'
+          approved_media3_additions={'media3-exoplayer-dash','media3-exoplayer-rtsp','media3-exoplayer-smoothstreaming','media3-datasource-cronet'}
+          assert current_media3.keys()==(baseline_media3.keys()|approved_media3_additions), 'Media3 module set changed; review new modules explicitly'
+          media3_version=next(iter(set(current_media3.values())))
+          ffmpeg_match=re.search(r'implementation\(files\("libs/media3-ffmpeg-([^"]+)\.aar"\)\)',gradle)
+          assert ffmpeg_match and ffmpeg_match.group(1)==media3_version, 'Update the FFmpeg adapter AAR to match the Media3 version before building'
           assert len(set(current_media3.values()))==1, 'All Media3 modules must use one matching version'
           def normalized_build(source):
               kept=[]
