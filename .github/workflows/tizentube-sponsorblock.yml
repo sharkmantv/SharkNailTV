@@ -1,3 +1,4 @@
+# Branch build entrypoint for the custom TizenTube Cobalt SponsorBlock patch.
 name: Build patched TizenTube Cobalt SponsorBlock userscript
 
 on:
