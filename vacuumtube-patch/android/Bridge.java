@@ -250,12 +250,6 @@ final class Bridge {
         activity.set4kOutputMode(enabled);
     }
 
-    /** Acknowledges that a trusted Android remote key reached the page DOM. */
-    @JavascriptInterface
-    public void ackRemoteKey(long sequence) {
-        activity.acknowledgeRemoteKey(sequence);
-    }
-
     /**
      * Checks portrait-video formats against Android's real decoder capabilities.
      * The page calls this only for portrait MSE formats, so landscape playback is unchanged.
