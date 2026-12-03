@@ -197,6 +197,15 @@ final class Bridge {
         activity.acknowledgeRemoteKey(sequence);
     }
 
+    /**
+     * Checks portrait-video formats against Android's real decoder capabilities.
+     * The page calls this only for portrait MSE formats, so landscape playback is unchanged.
+     */
+    @JavascriptInterface
+    public boolean isVideoFormatSupported(String mime, int width, int height, double frameRate) {
+        return Devices.supportsVideoFormat(mime, width, height, frameRate);
+    }
+
     @JavascriptInterface
     public void reload() {
         activity.runOnUiThread(activity::reloadTv);
