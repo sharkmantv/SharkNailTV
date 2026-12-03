@@ -51,13 +51,67 @@ function isPortraitFormatSupported(bridge, format) {
             format.frameRate
         ) !== false
     } catch (_) {
-        // A missing or incompatible native bridge must never make Shorts unplayable.
         return true
     }
+}
+
+function getAdaptivePortraitFormat(format) {
+    if (!format || typeof format !== 'object') return null
+    const width = Number(format.width)
+    const height = Number(format.height)
+    if (!(width > 0 && height > width)) return null
+
+    const mimeType = String(format.mimeType || '')
+    const codecMatch = /codecs\s*=\s*["']?([^"';]+)["']?/i.exec(mimeType)
+    if (!codecMatch) return null
+
+    const mime = videoMimeForCodec(codecMatch[1])
+    if (!mime) return null
+
+    const frameRate = Number(format.fps || format.frameRate || 30)
+    if (!(frameRate > 0)) return null
+
+    return { mime, width, height, frameRate }
+}
+
+/**
+ * Filter YouTube's actual player-response formats, not only MIME capability
+ * declarations. Landscape formats are never changed. When supported portrait
+ * formats exist, prefer 30 fps and AVC because those are generally lighter to
+ * decode on Android TV. If the device bridge rejects every candidate, preserve
+ * the original list rather than accidentally making the Short unplayable.
+ */
+function filterPortraitAdaptiveFormats(formats, bridge) {
+    if (!Array.isArray(formats)) return formats
+
+    const recognized = formats
+        .map((original) => ({ original, format: getAdaptivePortraitFormat(original) }))
+        .filter((entry) => entry.format)
+
+    if (recognized.length === 0) return formats
+
+    let supported = recognized.filter((entry) =>
+        isPortraitFormatSupported(bridge, entry.format)
+    )
+    if (supported.length === 0) return formats
+
+    const thirtyFps = supported.filter((entry) => entry.format.frameRate <= 30)
+    if (thirtyFps.length > 0) supported = thirtyFps
+
+    const avc = supported.filter((entry) => entry.format.mime === 'video/avc')
+    if (avc.length > 0) supported = avc
+
+    const keep = new Set(supported.map((entry) => entry.original))
+    return formats.filter((original) => {
+        const parsed = getAdaptivePortraitFormat(original)
+        return !parsed || keep.has(original)
+    })
 }
 
 module.exports = {
     videoMimeForCodec,
     getPortraitVideoFormat,
-    isPortraitFormatSupported
+    isPortraitFormatSupported,
+    getAdaptivePortraitFormat,
+    filterPortraitAdaptiveFormats
 }
