@@ -1,8 +1,6 @@
-// Adaptive device-side 4K output upscaler for YouTube HTML5 video.
-// It starts with a frame-rate-appropriate profile, reduces GPU work when frames
-// are dropped, and only restores detail after a sustained stable period.
-// The physical Android TV output remains 4K; the internal GPU render target may
-// step down to 3200x1800 or 2560x1440 so the TV compositor can finish the scale.
+// Fixed Balanced device-side 4K output upscaler for YouTube HTML5 video.
+// Uses one stable 3200x1800 GPU render target scaled by the Android TV compositor
+// to 3840x2160. No automatic profile cycling or quality switching.
 
 const configManager = require('../config')
 const { ipcRenderer } = require('electron')
@@ -11,15 +9,12 @@ const policy = require('../util/gpuUpscalerPolicy')
 const TAG = '[VacuumTube GPU Upscaling]'
 const MAX_OUTPUT_WIDTH = 3840
 const MAX_OUTPUT_HEIGHT = 2160
-const PERF_CHECK_MS = 2500
-const STABLE_UPGRADE_MS = 20000
 
 let state = null
 let syncQueued = false
 let lastRequestedMode = null
 let modeRetryCount = 0
 let retryTimer = null
-let disabledVideo = null
 
 const VERTEX_SHADER = [
     'attribute vec2 a_position;',
@@ -246,20 +241,18 @@ function removeState() {
 }
 
 function getTarget(current) {
-    return policy.getAdaptiveTargetSize(
+    return policy.getTargetSize(
         current.video.videoWidth,
         current.video.videoHeight,
         Math.min(MAX_OUTPUT_WIDTH, Number(current.display.width)),
-        Math.min(MAX_OUTPUT_HEIGHT, Number(current.display.height)),
-        current.profileIndex
+        Math.min(MAX_OUTPUT_HEIGHT, Number(current.display.height))
     )
 }
 
 function profileLabel(current, target) {
-    const profile = policy.RENDER_PROFILES[current.profileIndex]
     return '4K GPU ACTIVE · ' + current.video.videoWidth + '×' + current.video.videoHeight
         + ' → GPU ' + target.width + '×' + target.height
-        + ' → 3840×2160 DISPLAY · ' + profile.name
+        + ' → 3840×2160 DISPLAY · BALANCED'
 }
 
 function updateBadge(current, target) {
@@ -277,8 +270,6 @@ function applyProfile(current) {
     if (!target) return false
 
     const sizeChanged = current.canvas.width !== target.width || current.canvas.height !== target.height
-    const profileChanged = current.appliedProfileIndex !== current.profileIndex
-
     if (sizeChanged) {
         current.canvas.width = target.width
         current.canvas.height = target.height
@@ -287,34 +278,13 @@ function applyProfile(current) {
         current.renderer.uploadedHeight = 0
     }
 
-    if (profileChanged) {
-        const profile = policy.RENDER_PROFILES[current.profileIndex]
-        current.renderer.gl.uniform1f(current.renderer.sharpness, profile.sharpness)
-        current.appliedProfileIndex = current.profileIndex
+    if (!current.profileApplied) {
+        current.renderer.gl.uniform1f(current.renderer.sharpness, policy.FIXED_PROFILE.sharpness)
+        current.profileApplied = true
     }
-
-    const targetChanged = !current.target
-        || current.target.width !== target.width
-        || current.target.height !== target.height
 
     current.target = target
-    if (sizeChanged || profileChanged || targetChanged || !current.badge) {
-        updateBadge(current, target)
-    }
-    return true
-}
-
-function setProfile(current, nextIndex, reason) {
-    const bounded = Math.max(0, Math.min(policy.RENDER_PROFILES.length - 1, nextIndex))
-    if (bounded === current.profileIndex) return false
-
-    current.profileIndex = bounded
-    current.lastProfileChange = performance.now()
-    current.stableSince = current.lastProfileChange
-    current.overloadWindows = 0
-
-    if (!applyProfile(current)) return false
-    console.info(TAG, 'adaptive profile changed to', policy.RENDER_PROFILES[bounded].name, reason || '')
+    if (sizeChanged || !current.badge) updateBadge(current, target)
     return true
 }
 
@@ -399,104 +369,13 @@ function renderFrame(current) {
     }
 }
 
-function readDroppedFrames(video) {
-    try {
-        if (typeof video.getVideoPlaybackQuality === 'function') {
-            return Number(video.getVideoPlaybackQuality().droppedVideoFrames) || 0
-        }
-        return Number(video.webkitDroppedFrameCount) || 0
-    } catch (_) {
-        return 0
-    }
-}
-
-function observePerformance(current, now, metadata, renderMs) {
-    if (metadata && Number.isFinite(metadata.mediaTime)) {
-        if (current.lastMediaTime !== null) {
-            const delta = metadata.mediaTime - current.lastMediaTime
-            if (delta > 0.008 && delta < 0.2) {
-                const sampleFps = 1 / delta
-                current.frameRate = current.frameRate
-                    ? current.frameRate * 0.8 + sampleFps * 0.2
-                    : sampleFps
-                current.frameRateSamples++
-            }
-        }
-        current.lastMediaTime = metadata.mediaTime
-    }
-
-    if (metadata && Number.isFinite(metadata.presentedFrames)) {
-        if (current.lastPresentedFrames !== null && metadata.presentedFrames > current.lastPresentedFrames + 1) {
-            current.missedFrames += metadata.presentedFrames - current.lastPresentedFrames - 1
-        }
-        current.lastPresentedFrames = metadata.presentedFrames
-    }
-
-    current.renderMsAverage = current.renderMsAverage
-        ? current.renderMsAverage * 0.85 + renderMs * 0.15
-        : renderMs
-
-    if (current.frameRateSamples >= 8 && !current.frameRateProfileChosen
-        && now - current.lastProfileChange > 2500) {
-        const initialIndex = policy.getInitialProfileIndex(current.frameRate)
-        current.frameRateProfileChosen = true
-        setProfile(current, initialIndex, 'source ' + Math.round(current.frameRate) + ' fps')
-    }
-
-    if (now - current.lastPerfCheck < PERF_CHECK_MS) return
-
-    const droppedNow = readDroppedFrames(current.video)
-    const droppedDelta = Math.max(0, droppedNow - current.lastDroppedFrames)
-    const elapsed = Math.max(1, now - current.lastPerfCheck)
-    const frameBudgetMs = 1000 / (current.frameRate || 30)
-    const stats = {
-        droppedFrames: droppedDelta,
-        missedFrames: current.missedFrames,
-        renderMs: current.renderMsAverage,
-        frameBudgetMs
-    }
-
-    current.lastDroppedFrames = droppedNow
-    current.lastPerfCheck = now
-    current.missedFrames = 0
-
-    if (policy.shouldDowngrade(stats)) {
-        current.overloadWindows++
-        current.stableSince = now
-
-        if (current.profileIndex < policy.RENDER_PROFILES.length - 1) {
-            setProfile(current, policy.nextProfileIndex(current.profileIndex, 1),
-                'reducing GPU load after playback pressure')
-        } else if (current.overloadWindows >= 2) {
-            disabledVideo = current.video
-            showTransient(current.video, 'GPU upscaling paused to protect smooth playback')
-            removeState()
-        }
-        return
-    }
-
-    if (now - current.stableSince >= STABLE_UPGRADE_MS && policy.shouldUpgrade({
-        stableMs: now - current.stableSince,
-        droppedFrames: droppedDelta,
-        missedFrames: stats.missedFrames,
-        renderMs: current.renderMsAverage,
-        frameBudgetMs
-    })) {
-        if (current.profileIndex > 0) {
-            setProfile(current, policy.nextProfileIndex(current.profileIndex, -1),
-                'playback stable; restoring detail')
-        }
-    }
-}
-
 function schedule(current) {
     if (state !== current || current.video.paused || current.video.ended) return
 
     if (typeof current.video.requestVideoFrameCallback === 'function') {
-        current.videoFrameCallback = current.video.requestVideoFrameCallback((now, metadata) => {
+        current.videoFrameCallback = current.video.requestVideoFrameCallback(() => {
             if (state !== current) return
-            const renderMs = renderFrame(current)
-            if (state === current) observePerformance(current, now, metadata, renderMs)
+            renderFrame(current)
             schedule(current)
         })
         return
@@ -506,8 +385,7 @@ function schedule(current) {
         if (state !== current) return
         if (current.video.currentTime !== current.lastTime) {
             current.lastTime = current.video.currentTime
-            const renderMs = renderFrame(current)
-            observePerformance(current, performance.now(), null, renderMs)
+            renderFrame(current)
         }
         schedule(current)
     })
@@ -561,7 +439,6 @@ function startVideo(video, display) {
         canvas,
         renderer,
         display,
-        profileIndex: 1,
         originalOpacity: video.style.opacity,
         originalParentPosition,
         restoreParentPosition: parentPosition === 'static',
@@ -572,20 +449,7 @@ function startVideo(video, display) {
         resizeObserver: null,
         badge: null,
         target: null,
-        appliedProfileIndex: null,
         badgeText: '',
-        lastMediaTime: null,
-        lastPresentedFrames: null,
-        lastDroppedFrames: readDroppedFrames(video),
-        lastPerfCheck: now,
-        lastProfileChange: now,
-        stableSince: now,
-        frameRate: 0,
-        frameRateSamples: 0,
-        frameRateProfileChosen: false,
-        renderMsAverage: 0,
-        missedFrames: 0,
-        overloadWindows: 0,
         onPlay: null,
         onPause: null,
         onSeeked: null,
@@ -653,8 +517,6 @@ function scan() {
         return
     }
 
-    if (disabledVideo && disabledVideo !== video) disabledVideo = null
-    if (disabledVideo === video) return
 
     const display = displayInfo()
     if (!display) {
@@ -687,7 +549,6 @@ function queueSync() {
 
 function syncSetting() {
     const enabled = !!configManager.get().gpu_upscaling
-    disabledVideo = null
     request4kMode(enabled)
     modeRetryCount = 0
     if (retryTimer) {

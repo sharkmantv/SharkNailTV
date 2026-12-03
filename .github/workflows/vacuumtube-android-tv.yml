@@ -112,7 +112,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=52 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=53 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -126,7 +126,7 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='52' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='53' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
           unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false || c.gpu_upscaling !== false) process.exit(1);"
@@ -138,16 +138,16 @@ jobs:
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "MAX_OUTPUT_HEIGHT"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "4K GPU ACTIVE"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "set4kOutputMode"
-          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "getVideoPlaybackQuality"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "FIXED_PROFILE"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "4K GPU ACTIVE"
-          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "RENDER_PROFILES"
+          if unzip -p "$APK" assets/vacuumtube.js | grep -Fq "adaptive profile changed to"; then exit 1; fi
           cp "$APK" "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk"
           sha256sum "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk" | tee "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk.sha256"
 
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-Adaptive-GPU-4K-Upscaling-build-52
+          name: VacuumTube-AndroidTV-Fixed-Balanced-GPU-4K-Upscaling-build-53
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -163,7 +163,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 52,
+            "versionCode": 53,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -173,6 +173,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - adaptive 4K GPU upscaling for smoother playback" \
-            --notes "Build 52. Reduces GPU upscaling workload to address frame stutter. Uses one bilinear texture sample in Smooth mode, optional four-neighbour edge sharpening in higher profiles, and removes the previous multi-sample bicubic filter. Chooses an initial render profile based on video frame rate, monitors dropped and missed frames, steps down from 3840x2160 to 3200x1800 or 2560x1440 under load, and only restores detail after sustained stable playback. The Android TV display remains in 3840x2160 mode where supported, with the compositor scaling the lower internal render target to the display. If even Smooth mode causes playback pressure, the GPU overlay pauses and restores the native video. Keeps Build 46 remote navigation, Shorts changes, YouTube Super Resolution setting and the existing 4K mode request. Signed with the existing app certificate for an in-place upgrade. Actual playback smoothness requires testing on the TV."
+            --title "VacuumTube Android TV 2.1.2-tv - fixed Balanced 4K GPU upscaling" \
+            --notes "Build 53. Removes automatic switching between Detail, Balanced and Smooth GPU profiles. The upscaler now uses one fixed Balanced 3200x1800 GPU render target, scaled by the Android TV compositor to the 3840x2160 display mode where supported. The single GPU Upscaling setting remains the only user control. No frame-rate-based profile changes, dropped-frame profile cycling or automatic quality switching. Keeps Build 46 remote navigation, Shorts changes, YouTube Super Resolution setting and the existing 4K mode request. Signed with the existing app certificate for an in-place upgrade. Actual playback smoothness requires testing on the TV."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'
