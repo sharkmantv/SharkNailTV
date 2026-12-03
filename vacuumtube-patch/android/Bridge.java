@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.view.Display;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
@@ -193,26 +194,60 @@ final class Bridge {
     }
 
     /**
-     * Returns the physical display mode dimensions so the WebView can only enable
-     * 4K GPU output when the connected Android TV display is actually 2160p.
+     * Returns the active physical display mode and whether Android exposes a 4K mode.
      */
     @JavascriptInterface
     public String getDisplayInfo() {
         DisplayMetrics metrics = new DisplayMetrics();
+        int width = 0;
+        int height = 0;
+        int modeId = 0;
+        float refreshRate = 0f;
+        boolean supports4k = false;
+
         try {
-            activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+            Display display = activity.getWindowManager().getDefaultDisplay();
+            if (Build.VERSION.SDK_INT >= 23) {
+                Display.Mode current = display.getMode();
+                width = Math.max(current.getPhysicalWidth(), current.getPhysicalHeight());
+                height = Math.min(current.getPhysicalWidth(), current.getPhysicalHeight());
+                modeId = current.getModeId();
+                refreshRate = current.getRefreshRate();
+
+                for (Display.Mode mode : display.getSupportedModes()) {
+                    int modeWidth = Math.max(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+                    int modeHeight = Math.min(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+                    if (modeWidth >= 3840 && modeHeight >= 2160) {
+                        supports4k = true;
+                        break;
+                    }
+                }
+            } else {
+                display.getRealMetrics(metrics);
+                width = Math.max(metrics.widthPixels, metrics.heightPixels);
+                height = Math.min(metrics.widthPixels, metrics.heightPixels);
+            }
         } catch (RuntimeException error) {
-            activity.debugLog("could not read physical display metrics", error);
+            activity.debugLog("could not read physical display mode", error);
         }
 
         JSONObject info = new JSONObject();
         try {
-            info.put("width", Math.max(metrics.widthPixels, metrics.heightPixels));
-            info.put("height", Math.min(metrics.widthPixels, metrics.heightPixels));
+            info.put("width", width);
+            info.put("height", height);
+            info.put("modeId", modeId);
+            info.put("refreshRate", refreshRate);
+            info.put("supported4k", supports4k);
             info.put("density", metrics.density);
         } catch (JSONException ignored) {
         }
         return info.toString();
+    }
+
+    /** Request or release Android TV's preferred 4K display mode. */
+    @JavascriptInterface
+    public void set4kOutputMode(boolean enabled) {
+        activity.set4kOutputMode(enabled);
     }
 
     /** Acknowledges that a trusted Android remote key reached the page DOM. */

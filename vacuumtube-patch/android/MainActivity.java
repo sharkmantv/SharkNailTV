@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -212,6 +213,65 @@ public class MainActivity extends Activity {
         } catch (PackageManager.NameNotFoundException e) {
             return "2.0.2";
         }
+    }
+
+    /**
+     * Ask Android TV to use a supported 4K physical display mode while GPU
+     * upscaling is enabled. This is a window preference, not a forced mode:
+     * Android may ignore it when the display or system policy does not allow it.
+     */
+    @TargetApi(23)
+    void set4kOutputMode(boolean enabled) {
+        Runnable changeMode = () -> {
+            if (Build.VERSION.SDK_INT < 23) {
+                debugLog("4K display-mode requests require Android 6.0 or newer");
+                return;
+            }
+
+            try {
+                Display display = getWindowManager().getDefaultDisplay();
+                WindowManager.LayoutParams params = getWindow().getAttributes();
+
+                if (!enabled) {
+                    params.preferredDisplayModeId = 0;
+                    getWindow().setAttributes(params);
+                    debugLog("cleared preferred 4K display mode");
+                    return;
+                }
+
+                Display.Mode current = display.getMode();
+                Display.Mode best = null;
+                float currentRefresh = current.getRefreshRate();
+
+                for (Display.Mode mode : display.getSupportedModes()) {
+                    int width = Math.max(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+                    int height = Math.min(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+                    if (width < 3840 || height < 2160) continue;
+
+                    if (best == null
+                            || Math.abs(mode.getRefreshRate() - currentRefresh)
+                            < Math.abs(best.getRefreshRate() - currentRefresh)) {
+                        best = mode;
+                    }
+                }
+
+                if (best == null) {
+                    debugLog("no 3840x2160 display mode is exposed by Android");
+                    return;
+                }
+
+                params.preferredDisplayModeId = best.getModeId();
+                getWindow().setAttributes(params);
+                debugLog("requested 4K display mode "
+                        + best.getPhysicalWidth() + "x" + best.getPhysicalHeight()
+                        + "@" + best.getRefreshRate() + "Hz");
+            } catch (RuntimeException error) {
+                debugLog("could not request 4K display mode", error);
+            }
+        };
+
+        if (Looper.myLooper() == Looper.getMainLooper()) changeMode.run();
+        else runOnUiThread(changeMode);
     }
 
     void reloadTv() {

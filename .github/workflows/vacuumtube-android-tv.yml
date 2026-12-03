@@ -112,7 +112,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=50 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=51 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -126,7 +126,7 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='50' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='51' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
           unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false || c.gpu_upscaling !== false) process.exit(1);"
@@ -136,13 +136,16 @@ jobs:
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "getDisplayInfo"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "MAX_OUTPUT_WIDTH"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "MAX_OUTPUT_HEIGHT"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "4K GPU ACTIVE"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "set4kOutputMode"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "bicubicSample"
           cp "$APK" "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk"
           sha256sum "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk" | tee "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk.sha256"
 
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-GPU-4K-Upscaling-build-50
+          name: VacuumTube-AndroidTV-GPU-4K-Upscaling-build-51
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -158,7 +161,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 50,
+            "versionCode": 51,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -168,6 +171,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - experimental GPU 4K upscaling" \
-            --notes "Build 50. Adds an experimental opt-in GPU 4K output upscaler in Playback > Quality. On a physical 3840x2160 display, the WebGL renderer scales eligible non-DRM HTML5 video to the 4K output canvas with mild edge sharpening. It does not create a native YouTube 2160p stream or change the source quality shown by YouTube. If the device, WebGL, video-origin security or decoder path does not permit frame sampling, the original video remains visible and playback continues normally. Keeps the separate YouTube Super Resolution pass-through setting, Build 46 remote-navigation changes, and the existing Shorts-format policy. Signed with the existing app certificate for an in-place upgrade. Actual GPU overlay and performance require device testing."
+            --title "VacuumTube Android TV 2.1.2-tv - improved 4K GPU upscaling and display-mode detection" \
+            --notes "Build 51. Improves the experimental GPU 4K output path. When enabled, the app requests a supported 3840x2160 Android TV display mode while preserving the closest current refresh rate. The GPU renderer uses bicubic resampling, edge-aware sharpening, efficient per-frame texture updates and an on-screen active/unavailable indicator. It does not create a native YouTube 2160p stream or AI-generated detail. If Android cannot switch to a supported 4K mode, or WebGL cannot sample a video, normal playback remains visible and the status indicator reports why. Keeps the separate YouTube Super Resolution setting, Build 46 remote-navigation changes and the Shorts-format policy. Signed with the existing app certificate for an in-place upgrade. Actual display-mode switching and GPU performance require testing on the TV."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'
