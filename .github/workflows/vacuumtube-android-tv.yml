@@ -73,7 +73,7 @@ jobs:
 
       - name: Test ad filtering and SponsorBlock scheduling
         working-directory: upstream
-        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js
+        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js test/remote-key-ack.test.js
 
       - name: Bundle the patched modules for Android WebView
         working-directory: upstream
@@ -91,7 +91,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=44 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=46 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -105,7 +105,7 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='44' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='46' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
           unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) process.exit(1);"
@@ -115,7 +115,7 @@ jobs:
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-Sony-Bravia-NavFix-build-44
+          name: VacuumTube-AndroidTV-Remote-Recovery-build-46
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -131,7 +131,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 44,
+            "versionCode": 46,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -141,6 +141,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - Sony Bravia navigation, ads and SponsorBlock fix" \
-            --notes "Build 44. Ad filtering expanded across Innertube XHR/fetch/JSON responses; SponsorBlock enabled by default for all supported categories with a reliable segment scheduler; Android TV remote focus and key handling improved. The APK is signed with the same certificate as the supplied build. Adds a DOM DPAD fallback when Sony Google TV WebView declines a native navigation key."
+            --title "VacuumTube Android TV 2.1.2-tv - remote navigation recovery" \
+            --notes "Build 46. Keeps the existing ad filtering and SponsorBlock fixes. Remote input now checks whether each trusted Android DPAD event actually reaches the YouTube DOM; if WebView claims the key but drops it, a single DOM fallback is sent. Activity/window focus is also re-announced after resume so controller input cannot remain stuck in the blurred state. Signed with the existing app certificate for an in-place upgrade."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'
