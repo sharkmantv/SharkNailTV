@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'vacuumtube-sony-bravia-nav-fix' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'vacuumtube-shark-launcher' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -84,6 +84,12 @@ jobs:
           node android/build-js.mjs
           node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('android/app/src/main/assets/config-defaults.json','utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) throw new Error('Ad/SponsorBlock defaults are not enabled'); console.log('Ad blocker and all SponsorBlock categories default to ON')"
 
+      - name: Apply shark launcher icon and Android TV banner
+        run: |
+          set -euo pipefail
+          cp vacuumtube-patch/android/res/mipmap-xxxhdpi/ic_launcher.png upstream/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          cp vacuumtube-patch/android/res/drawable-xhdpi/banner.png upstream/android/app/src/main/res/drawable-xhdpi/banner.png
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -91,7 +97,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=44 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=45 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -105,7 +111,7 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='44' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='45' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
           unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) process.exit(1);"
@@ -115,7 +121,7 @@ jobs:
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-Sony-Bravia-NavFix-build-44
+          name: VacuumTube-AndroidTV-Shark-Launcher-build-45
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -131,7 +137,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 44,
+            "versionCode": 45,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -141,6 +147,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - Sony Bravia navigation, ads and SponsorBlock fix" \
-            --notes "Build 44. Ad filtering expanded across Innertube XHR/fetch/JSON responses; SponsorBlock enabled by default for all supported categories with a reliable segment scheduler; Android TV remote focus and key handling improved. The APK is signed with the same certificate as the supplied build. Adds a DOM DPAD fallback when Sony Google TV WebView declines a native navigation key."
+            --title "VacuumTube Android TV 2.1.2-tv - Sony Bravia navigation, ads, SponsorBlock and shark launcher" \
+            --notes "Build 45. Ad filtering expanded across Innertube XHR/fetch/JSON responses; SponsorBlock enabled by default for all supported categories with a reliable segment scheduler; Android TV remote focus and key handling improved. The APK is signed with the same certificate as the supplied build. Includes the premium shark holding the red play logo as launcher icon and Android TV banner. Adds a DOM DPAD fallback when Sony Google TV WebView declines a native navigation key."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'
