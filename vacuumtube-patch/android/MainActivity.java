@@ -254,12 +254,67 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static String remoteKeyName(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_UP: return "ArrowUp";
+            case KeyEvent.KEYCODE_DPAD_DOWN: return "ArrowDown";
+            case KeyEvent.KEYCODE_DPAD_LEFT: return "ArrowLeft";
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return "ArrowRight";
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER: return "Enter";
+            default: return null;
+        }
+    }
+
+    /**
+     * Some Sony Google TV WebView builds report a DPAD event as unhandled even
+     * though the TV page relies on DOM key events for Leanback navigation.
+     * Deliver a bubbling KeyboardEvent as a fallback only when native WebView
+     * dispatch declines the key. Native handling remains the first choice.
+     */
+    private boolean dispatchRemoteKeyFallback(KeyEvent event) {
+        if (webView == null || (event.getAction() != KeyEvent.ACTION_DOWN
+                && event.getAction() != KeyEvent.ACTION_UP)) {
+            return false;
+        }
+
+        String key = remoteKeyName(event.getKeyCode());
+        if (key == null) return false;
+
+        String type = event.getAction() == KeyEvent.ACTION_DOWN ? "keydown" : "keyup";
+        int keyCode = event.getKeyCode();
+        boolean repeat = event.getRepeatCount() > 0;
+
+        String script = "(function(){try{"
+                + "var target=document.activeElement||document;"
+                + "var e=new KeyboardEvent('" + type + "',{key:'" + key + "',code:'" + key
+                + "',bubbles:true,cancelable:true,composed:true,repeat:" + repeat + "});"
+                + "try{Object.defineProperty(e,'keyCode',{get:function(){return " + keyCode + ";}});"
+                + "Object.defineProperty(e,'which',{get:function(){return " + keyCode + ";}});}"
+                + "catch(ignore){}"
+                + "target.dispatchEvent(e);"
+                + "}catch(error){console.warn('[VacuumTube] remote key fallback failed',error);}})();";
+
+        webView.evaluateJavascript(script, null);
+        debugLog("remote key fallback: " + type + " " + key);
+        return true;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (webView != null && isRemoteNavigationKey(event.getKeyCode()) && !webView.hasFocus()) {
-            webView.requestFocus();
-            return webView.dispatchKeyEvent(event);
+        if (webView != null && isRemoteNavigationKey(event.getKeyCode())) {
+            if (!webView.hasFocus()) {
+                webView.requestFocus();
+            }
+
+            // Send the original Android event to Chromium first. Only synthesize
+            // a DOM event if WebView explicitly declines to handle it.
+            if (webView.dispatchKeyEvent(event)) return true;
+            if (dispatchRemoteKeyFallback(event)) return true;
+            return true; // consume orphaned DPAD events instead of losing TV navigation
         }
+
         return super.dispatchKeyEvent(event);
     }
 
