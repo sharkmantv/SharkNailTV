@@ -6,7 +6,6 @@ on:
     paths:
       - 'vacuumtube-patch/**'
       - '.github/workflows/vacuumtube-android-tv.yml'
-      - '.github/workflows/vacuumtube-android-tv.yml'
 
 permissions:
   contents: write
@@ -51,7 +50,7 @@ jobs:
           git -C upstream checkout f1abc17e5e674578cb0c439082e95a6cb21956e6
           test "$(node -p "require('./upstream/package.json').version")" = "2.1.2"
 
-      - name: Apply ad, SponsorBlock, remote navigation and Shorts decoder fixes
+      - name: Apply ad, SponsorBlock, remote navigation, Shorts decoder and optional 2160p AI upscaling fixes
         run: |
           set -euo pipefail
           cp vacuumtube-patch/src/config.js upstream/src/config.js
@@ -64,6 +63,10 @@ jobs:
           cp vacuumtube-patch/src/preload/util/sponsorblockPolicy.js upstream/src/preload/util/sponsorblockPolicy.js
           cp vacuumtube-patch/src/preload/modules/adblock.js upstream/src/preload/modules/adblock.js
           cp vacuumtube-patch/src/preload/modules/media-capabilities.js upstream/src/preload/modules/media-capabilities.js
+          cp vacuumtube-patch/src/preload/modules/remove-super-resolution.js upstream/src/preload/modules/remove-super-resolution.js
+          cp vacuumtube-patch/src/preload/modules/h5vcc/index.js upstream/src/preload/modules/h5vcc/index.js
+          cp vacuumtube-patch/src/preload/util/superResolutionPolicy.js upstream/src/preload/util/superResolutionPolicy.js
+          node vacuumtube-patch/tools/patch-super-resolution-setting.js upstream/src/preload/modules/settings/schema.js
           cp vacuumtube-patch/src/preload/util/shortsCodecPolicy.js upstream/src/preload/util/shortsCodecPolicy.js
           cp vacuumtube-patch/src/preload/modules/sponsorblock.js upstream/src/preload/modules/sponsorblock.js
           cp vacuumtube-patch/test/*.test.js upstream/test/
@@ -73,12 +76,17 @@ jobs:
           node --check upstream/src/preload/util/sponsorblockPolicy.js
           node --check upstream/src/preload/modules/adblock.js
           node --check upstream/src/preload/modules/media-capabilities.js
+          node --check upstream/src/preload/modules/remove-super-resolution.js
+          node --check upstream/src/preload/modules/h5vcc/index.js
+          node --check upstream/src/preload/util/superResolutionPolicy.js
+          node --check upstream/src/preload/modules/settings/schema.js
+          node --check vacuumtube-patch/tools/patch-super-resolution-setting.js
           node --check upstream/src/preload/util/shortsCodecPolicy.js
           node --check upstream/src/preload/modules/sponsorblock.js
 
-      - name: Test ad filtering, SponsorBlock and Shorts decoder policy
+      - name: Test ad filtering, SponsorBlock, Shorts decoder and 2160p AI upscaling policies
         working-directory: upstream
-        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js test/remote-key-ack.test.js test/shorts-codec-policy.test.js
+        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js test/remote-key-ack.test.js test/shorts-codec-policy.test.js test/super-resolution-policy.test.js
 
       - name: Bundle the patched modules for Android WebView
         working-directory: upstream
@@ -87,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           node android/build-js.mjs
-          node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('android/app/src/main/assets/config-defaults.json','utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) throw new Error('Ad/SponsorBlock defaults are not enabled'); console.log('Ad blocker and all SponsorBlock categories default to ON')"
+          node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('android/app/src/main/assets/config-defaults.json','utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) throw new Error('Ad/SponsorBlock defaults are not enabled'); if(c.allow_2160p_ai !== false) throw new Error('2160p AI upscaling must remain opt-in by default'); console.log('Ad/SponsorBlock defaults and opt-in 2160p AI setting verified')"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -96,7 +104,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=47 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=48 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -110,17 +118,18 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='47' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='48' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
-          unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) process.exit(1);"
+          unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false) process.exit(1);"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "Allow 2160p AI Upscaling"
           cp "$APK" "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk"
           sha256sum "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk" | tee "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk.sha256"
 
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-Shorts-Playback-Recovery-build-47
+          name: VacuumTube-AndroidTV-Shorts-Playback-2160p-Option-build-48
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -136,7 +145,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 47,
+            "versionCode": 48,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -146,6 +155,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - remote and Shorts playback recovery" \
-            --notes "Build 47. Keeps the verified remote-navigation, ad filtering and SponsorBlock fixes. Portrait Shorts formats are checked against the Android TV device's actual decoder MIME, resolution and frame-rate capabilities. Unsupported portrait streams are rejected during format selection so YouTube can choose a supported alternative. Landscape video format selection is unchanged. Signed with the existing app certificate for an in-place upgrade."
+            --title "VacuumTube Android TV 2.1.2-tv - Shorts recovery and optional 2160p AI upscaling" \
+            --notes "Build 48. Keeps the verified remote-navigation, ad filtering, SponsorBlock and portrait Shorts decoder fixes. Adds an opt-in Allow 2160p AI Upscaling setting. When enabled, YouTube may expose its AI-upscaled 2160p quality for eligible 1080p videos, capped at 3840x2160; it does not fabricate a stream that YouTube does not provide. The option is off by default to avoid extra bandwidth and decoder load. The separate Unlock Resolution setting retains its existing 8K behaviour. Signed with the existing app certificate for an in-place upgrade."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'
