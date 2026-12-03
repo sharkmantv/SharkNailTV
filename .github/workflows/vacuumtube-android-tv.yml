@@ -134,7 +134,8 @@ jobs:
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "filterPortraitAdaptiveFormats"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "GPU Upscaling (4K Output)"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "getDisplayInfo"
-          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "3840x2160"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "MAX_OUTPUT_WIDTH"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "MAX_OUTPUT_HEIGHT"
           cp "$APK" "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk"
           sha256sum "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk" | tee "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk.sha256"
 
