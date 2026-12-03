@@ -46,6 +46,7 @@ module.exports = () => {
         } catch (_) {
             return
         }
+        if (!json || typeof json !== 'object') return
 
         stripAdsDeep(json)
         cleanBrowseAndSearch(json, url)
