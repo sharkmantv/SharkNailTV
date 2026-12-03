@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
     // same list as src/ua.js: the hosts that get the TV user agent (and the only ones the app will navigate to)
     private static final String[] GOOGLE_HOSTS = {
             "youtube.com", "googlevideo.com", "ytimg.com", "ggpht.com", "google.com", "googleapis.com",
-            "gstatic.com", "doubleclick.net", "googleusercontent.com", "youtube-nocookie.com"
+            "gstatic.com", "doubleclick.net", "googleusercontent.com", "youtube-nocookie.com", "youtu.be"
     };
 
     private static final String PAUSE_VIDEO_JS =
