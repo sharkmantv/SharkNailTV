@@ -25,12 +25,16 @@ function getTargetSize(sourceWidth, sourceHeight, displayWidth, displayHeight) {
 
 function getAdaptiveTargetSize(sourceWidth, sourceHeight, displayWidth, displayHeight, profileIndex) {
     const profile = RENDER_PROFILES[Math.max(0, Math.min(RENDER_PROFILES.length - 1, Number(profileIndex) || 0))]
-    const width = Math.min(Number(displayWidth), profile.width)
-    const height = Math.min(Number(displayHeight), profile.height)
     const sw = Number(sourceWidth)
     const sh = Number(sourceHeight)
+    const dw = Number(displayWidth)
+    const dh = Number(displayHeight)
+    const portrait = sh > sw
+    const width = Math.min(portrait ? dh : dw, portrait ? profile.height : profile.width)
+    const height = Math.min(portrait ? dw : dh, portrait ? profile.width : profile.height)
 
-    if (![sw, sh, width, height].every(Number.isFinite) || sw <= 0 || sh <= 0 || width <= 0 || height <= 0) {
+    if (![sw, sh, dw, dh, width, height].every(Number.isFinite)
+        || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 || width <= 0 || height <= 0) {
         return null
     }
 
@@ -47,7 +51,7 @@ function getInitialProfileIndex(frameRate) {
     const fps = Number(frameRate)
     if (!Number.isFinite(fps) || fps <= 0) return 1
     if (fps >= 50) return 2
-    if (fps >= 35) return 1
+    if (fps >= 25) return 1
     return 0
 }
 

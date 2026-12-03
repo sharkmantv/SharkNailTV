@@ -50,8 +50,8 @@ test('adaptive profiles retain 4K display output while reducing internal render 
     assert.deepEqual(policy.getAdaptiveTargetSize(1920, 1080, 3840, 2160, 2), { width: 2560, height: 1440 })
 })
 
-test('adaptive target preserves portrait aspect ratio', () => {
-    assert.deepEqual(policy.getAdaptiveTargetSize(1080, 1920, 3840, 2160, 2), { width: 810, height: 1440 })
+test('adaptive target preserves portrait aspect ratio and does not downscale the source', () => {
+    assert.deepEqual(policy.getAdaptiveTargetSize(1080, 1920, 3840, 2160, 2), { width: 1440, height: 2560 })
 })
 
 test('adaptive profile index stays within the available range', () => {
