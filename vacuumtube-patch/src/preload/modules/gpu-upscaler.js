@@ -1,7 +1,8 @@
-// Device-side 4K output upscaler for YouTube HTML5 video.
-// Uses GPU bicubic resampling plus conservative edge-aware sharpening.
-// This is not neural-network AI reconstruction and does not change YouTube's source quality.
-// If WebGL cannot sample the video, the original video is restored unchanged.
+// Adaptive device-side 4K output upscaler for YouTube HTML5 video.
+// It starts with a frame-rate-appropriate profile, reduces GPU work when frames
+// are dropped, and only restores detail after a sustained stable period.
+// The physical Android TV output remains 4K; the internal GPU render target may
+// step down to 3200x1800 or 2560x1440 so the TV compositor can finish the scale.
 
 const configManager = require('../config')
 const { ipcRenderer } = require('electron')
@@ -10,14 +11,15 @@ const policy = require('../util/gpuUpscalerPolicy')
 const TAG = '[VacuumTube GPU Upscaling]'
 const MAX_OUTPUT_WIDTH = 3840
 const MAX_OUTPUT_HEIGHT = 2160
-const SHARPNESS = 0.42
+const PERF_CHECK_MS = 2500
+const STABLE_UPGRADE_MS = 20000
 
 let state = null
-let observer = null
 let syncQueued = false
 let lastRequestedMode = null
 let modeRetryCount = 0
 let retryTimer = null
+let disabledVideo = null
 
 const VERTEX_SHADER = [
     'attribute vec2 a_position;',
@@ -34,52 +36,19 @@ const FRAGMENT_SHADER = [
     'uniform vec2 u_texel;',
     'uniform float u_sharpness;',
     'varying vec2 v_uv;',
-    'vec4 cubicWeights(float t) {',
-    '  float t2 = t * t;',
-    '  float t3 = t2 * t;',
-    '  return vec4(',
-    '    -0.5 * t + t2 - 0.5 * t3,',
-    '    1.0 - 2.5 * t2 + 1.5 * t3,',
-    '    0.5 * t + 2.0 * t2 - 1.5 * t3,',
-    '    -0.5 * t2 + 0.5 * t3',
-    '  );',
-    '}',
-    'vec3 bicubicSample(vec2 uv) {',
-    '  vec2 pixel = uv / u_texel - 0.5;',
-    '  vec2 base = floor(pixel);',
-    '  vec2 f = fract(pixel);',
-    '  vec4 wx = cubicWeights(f.x);',
-    '  vec4 wy = cubicWeights(f.y);',
-    '  float x0 = wx.x + wx.y;',
-    '  float x1 = wx.z + wx.w;',
-    '  float y0 = wy.x + wy.y;',
-    '  float y1 = wy.z + wy.w;',
-    '  float fx0 = wx.y / max(x0, 0.0001);',
-    '  float fx1 = wx.w / max(x1, 0.0001);',
-    '  float fy0 = wy.y / max(y0, 0.0001);',
-    '  float fy1 = wy.w / max(y1, 0.0001);',
-    '  vec2 p00 = (base + vec2(-0.5 + fx0, -0.5 + fy0)) * u_texel;',
-    '  vec2 p10 = (base + vec2(1.5 + fx1, -0.5 + fy0)) * u_texel;',
-    '  vec2 p01 = (base + vec2(-0.5 + fx0, 1.5 + fy1)) * u_texel;',
-    '  vec2 p11 = (base + vec2(1.5 + fx1, 1.5 + fy1)) * u_texel;',
-    '  vec3 c00 = texture2D(u_video, p00).rgb;',
-    '  vec3 c10 = texture2D(u_video, p10).rgb;',
-    '  vec3 c01 = texture2D(u_video, p01).rgb;',
-    '  vec3 c11 = texture2D(u_video, p11).rgb;',
-    '  return c00 * x0 * y0 + c10 * x1 * y0 + c01 * x0 * y1 + c11 * x1 * y1;',
-    '}',
     'void main() {',
-    '  vec3 cubic = bicubicSample(v_uv);',
     '  vec3 center = texture2D(u_video, v_uv).rgb;',
-    '  vec3 north = texture2D(u_video, v_uv + vec2(0.0, u_texel.y)).rgb;',
-    '  vec3 south = texture2D(u_video, v_uv - vec2(0.0, u_texel.y)).rgb;',
-    '  vec3 east = texture2D(u_video, v_uv + vec2(u_texel.x, 0.0)).rgb;',
-    '  vec3 west = texture2D(u_video, v_uv - vec2(u_texel.x, 0.0)).rgb;',
-    '  vec3 localAverage = (north + south + east + west) * 0.25;',
-    '  vec3 detail = center - localAverage;',
-    '  float edge = clamp(length(detail) * 4.0, 0.0, 1.0);',
-    '  vec3 enhanced = clamp(cubic + detail * u_sharpness * edge, 0.0, 1.0);',
-    '  gl_FragColor = vec4(enhanced, 1.0);',
+    '  if (u_sharpness > 0.001) {',
+    '    vec3 north = texture2D(u_video, v_uv + vec2(0.0, u_texel.y)).rgb;',
+    '    vec3 south = texture2D(u_video, v_uv - vec2(0.0, u_texel.y)).rgb;',
+    '    vec3 east = texture2D(u_video, v_uv + vec2(u_texel.x, 0.0)).rgb;',
+    '    vec3 west = texture2D(u_video, v_uv - vec2(u_texel.x, 0.0)).rgb;',
+    '    vec3 average = (north + south + east + west) * 0.25;',
+    '    vec3 detail = center - average;',
+    '    float edge = clamp(length(detail) * 3.0, 0.0, 1.0);',
+    '    center = clamp(center + detail * u_sharpness * edge, 0.0, 1.0);',
+    '  }',
+    '  gl_FragColor = vec4(center, 1.0);',
     '}'
 ].join('\n')
 
@@ -180,12 +149,7 @@ function compileShader(gl, type, source) {
 
 function createProgram(gl) {
     const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER)
-    const precision = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)
-    const fragmentSource = FRAGMENT_SHADER.replace(
-        'precision mediump float;',
-        precision && precision.precision > 0 ? 'precision highp float;' : 'precision mediump float;'
-    )
-    const fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource)
+    const fragment = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER)
     const program = gl.createProgram()
     if (!program) throw new Error('WebGL could not allocate a program')
 
@@ -240,12 +204,12 @@ function makeRenderer(canvas) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.uniform1i(sampler, 0)
-    gl.uniform1f(sharpness, SHARPNESS)
+    gl.uniform1f(sharpness, 0)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
 
     return {
         gl, program, texture, texel, sharpness, sampler, buffer,
-        uploadedWidth: 0, uploadedHeight: 0
+        uploadedWidth: 0, uploadedHeight: 0, firstDraw: true
     }
 }
 
@@ -280,13 +244,60 @@ function removeState() {
     } catch (_) {}
 }
 
-function getDisplayTarget(video, display) {
-    return policy.getTargetSize(
-        video.videoWidth,
-        video.videoHeight,
-        Math.min(MAX_OUTPUT_WIDTH, Number(display.width)),
-        Math.min(MAX_OUTPUT_HEIGHT, Number(display.height))
+function getTarget(current) {
+    return policy.getAdaptiveTargetSize(
+        current.video.videoWidth,
+        current.video.videoHeight,
+        Math.min(MAX_OUTPUT_WIDTH, Number(current.display.width)),
+        Math.min(MAX_OUTPUT_HEIGHT, Number(current.display.height)),
+        current.profileIndex
     )
+}
+
+function profileLabel(current, target) {
+    const profile = policy.RENDER_PROFILES[current.profileIndex]
+    return '4K GPU ACTIVE · ' + current.video.videoWidth + '×' + current.video.videoHeight
+        + ' → GPU ' + target.width + '×' + target.height
+        + ' → 3840×2160 DISPLAY · ' + profile.name
+}
+
+function updateBadge(current, target) {
+    const text = profileLabel(current, target)
+    if (current.badge?.element) current.badge.element.textContent = text
+    else current.badge = setBadge(current.parent, text, true, true)
+}
+
+function applyProfile(current) {
+    const target = getTarget(current)
+    if (!target) return false
+
+    if (current.canvas.width !== target.width || current.canvas.height !== target.height) {
+        current.canvas.width = target.width
+        current.canvas.height = target.height
+        current.renderer.gl.viewport(0, 0, target.width, target.height)
+        current.renderer.uploadedWidth = 0
+        current.renderer.uploadedHeight = 0
+    }
+
+    const profile = policy.RENDER_PROFILES[current.profileIndex]
+    current.renderer.gl.uniform1f(current.renderer.sharpness, profile.sharpness)
+    current.target = target
+    updateBadge(current, target)
+    return true
+}
+
+function setProfile(current, nextIndex, reason) {
+    const bounded = Math.max(0, Math.min(policy.RENDER_PROFILES.length - 1, nextIndex))
+    if (bounded === current.profileIndex) return false
+
+    current.profileIndex = bounded
+    current.lastProfileChange = performance.now()
+    current.stableSince = current.lastProfileChange
+    current.overloadWindows = 0
+
+    if (!applyProfile(current)) return false
+    console.info(TAG, 'adaptive profile changed to', policy.RENDER_PROFILES[bounded].name, reason || '')
+    return true
 }
 
 function positionCanvas(current) {
@@ -312,33 +323,24 @@ function positionCanvas(current) {
 }
 
 function renderFrame(current) {
-    if (state !== current || !current.video.videoWidth || !current.video.videoHeight) return false
+    if (state !== current || !current.video.videoWidth || !current.video.videoHeight) return 0
+    if (!applyProfile(current)) {
+        removeState()
+        return 0
+    }
 
     const video = current.video
-    const target = getDisplayTarget(video, current.display)
-    if (!target) {
-        removeState()
-        return false
-    }
-
     const gl = current.renderer.gl
-    const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE)
-    if (target.width > maxTexture || target.height > maxTexture) {
+    if (current.target.width > gl.getParameter(gl.MAX_TEXTURE_SIZE)
+        || current.target.height > gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
         showTransient(video, 'GPU upscaling unavailable: GPU texture limit')
         removeState()
-        return false
+        return 0
     }
 
-    if (current.canvas.width !== target.width || current.canvas.height !== target.height) {
-        current.canvas.width = target.width
-        current.canvas.height = target.height
-        gl.viewport(0, 0, target.width, target.height)
-        current.renderer.uploadedWidth = 0
-        current.renderer.uploadedHeight = 0
-    }
+    if (!positionCanvas(current)) return 0
 
-    if (!positionCanvas(current)) return false
-
+    const started = performance.now()
     try {
         gl.activeTexture(gl.TEXTURE0)
         gl.bindTexture(gl.TEXTURE_2D, current.renderer.texture)
@@ -355,30 +357,117 @@ function renderFrame(current) {
         gl.uniform2f(current.renderer.texel, 1 / video.videoWidth, 1 / video.videoHeight)
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
 
-        const error = gl.getError()
-        if (error !== gl.NO_ERROR) throw new Error('WebGL frame upload failed: ' + error)
+        if (current.renderer.firstDraw) {
+            const error = gl.getError()
+            current.renderer.firstDraw = false
+            if (error !== gl.NO_ERROR) throw new Error('WebGL frame upload failed: ' + error)
+        }
 
         if (!current.videoHidden) {
             current.originalOpacity = video.style.opacity
             video.style.opacity = '0.001'
             current.videoHidden = true
             current.canvas.style.visibility = 'visible'
-            current.badge = setBadge(
-                current.parent,
-                '4K GPU ACTIVE  ·  ' + video.videoWidth + '×' + video.videoHeight
-                    + ' → ' + target.width + '×' + target.height,
-                true,
-                true
-            )
-            console.info(TAG, 'active at', target.width + 'x' + target.height,
-                'source', video.videoWidth + 'x' + video.videoHeight)
+            updateBadge(current, current.target)
+            console.info(TAG, profileLabel(current, current.target))
         }
-        return true
+
+        return performance.now() - started
     } catch (error) {
         console.warn(TAG, 'video frame cannot be sampled; using normal playback', error)
         showTransient(video, 'GPU upscaling unavailable for this video')
         removeState()
-        return false
+        return 0
+    }
+}
+
+function readDroppedFrames(video) {
+    try {
+        if (typeof video.getVideoPlaybackQuality === 'function') {
+            return Number(video.getVideoPlaybackQuality().droppedVideoFrames) || 0
+        }
+        return Number(video.webkitDroppedFrameCount) || 0
+    } catch (_) {
+        return 0
+    }
+}
+
+function observePerformance(current, now, metadata, renderMs) {
+    if (metadata && Number.isFinite(metadata.mediaTime)) {
+        if (current.lastMediaTime !== null) {
+            const delta = metadata.mediaTime - current.lastMediaTime
+            if (delta > 0.008 && delta < 0.2) {
+                const sampleFps = 1 / delta
+                current.frameRate = current.frameRate
+                    ? current.frameRate * 0.8 + sampleFps * 0.2
+                    : sampleFps
+                current.frameRateSamples++
+            }
+        }
+        current.lastMediaTime = metadata.mediaTime
+    }
+
+    if (metadata && Number.isFinite(metadata.presentedFrames)) {
+        if (current.lastPresentedFrames !== null && metadata.presentedFrames > current.lastPresentedFrames + 1) {
+            current.missedFrames += metadata.presentedFrames - current.lastPresentedFrames - 1
+        }
+        current.lastPresentedFrames = metadata.presentedFrames
+    }
+
+    current.renderMsAverage = current.renderMsAverage
+        ? current.renderMsAverage * 0.85 + renderMs * 0.15
+        : renderMs
+
+    if (current.frameRateSamples >= 8 && !current.frameRateProfileChosen
+        && now - current.lastProfileChange > 2500) {
+        const initialIndex = policy.getInitialProfileIndex(current.frameRate)
+        current.frameRateProfileChosen = true
+        setProfile(current, initialIndex, 'source ' + Math.round(current.frameRate) + ' fps')
+    }
+
+    if (now - current.lastPerfCheck < PERF_CHECK_MS) return
+
+    const droppedNow = readDroppedFrames(current.video)
+    const droppedDelta = Math.max(0, droppedNow - current.lastDroppedFrames)
+    const elapsed = Math.max(1, now - current.lastPerfCheck)
+    const frameBudgetMs = 1000 / (current.frameRate || 30)
+    const stats = {
+        droppedFrames: droppedDelta,
+        missedFrames: current.missedFrames,
+        renderMs: current.renderMsAverage,
+        frameBudgetMs
+    }
+
+    current.lastDroppedFrames = droppedNow
+    current.lastPerfCheck = now
+    current.missedFrames = 0
+
+    if (policy.shouldDowngrade(stats)) {
+        current.overloadWindows++
+        current.stableSince = now
+
+        if (current.profileIndex < policy.RENDER_PROFILES.length - 1) {
+            setProfile(current, policy.nextProfileIndex(current.profileIndex, 1),
+                'reducing GPU load after playback pressure')
+        } else if (current.overloadWindows >= 2) {
+            disabledVideo = current.video
+            showTransient(current.video, 'GPU upscaling paused to protect smooth playback')
+            removeState()
+        }
+        return
+    }
+
+    if (now - current.stableSince >= STABLE_UPGRADE_MS && policy.shouldUpgrade({
+        stableMs: now - current.stableSince,
+        droppedFrames: droppedDelta,
+        missedFrames: stats.missedFrames,
+        renderMs: current.renderMsAverage,
+        frameBudgetMs
+    })) {
+        if (current.profileIndex > 0) {
+            setProfile(current, policy.nextProfileIndex(current.profileIndex, -1),
+                'playback stable; restoring detail')
+        }
     }
 }
 
@@ -386,9 +475,10 @@ function schedule(current) {
     if (state !== current || current.video.paused || current.video.ended) return
 
     if (typeof current.video.requestVideoFrameCallback === 'function') {
-        current.videoFrameCallback = current.video.requestVideoFrameCallback(() => {
+        current.videoFrameCallback = current.video.requestVideoFrameCallback((now, metadata) => {
             if (state !== current) return
-            renderFrame(current)
+            const renderMs = renderFrame(current)
+            if (state === current) observePerformance(current, now, metadata, renderMs)
             schedule(current)
         })
         return
@@ -398,7 +488,8 @@ function schedule(current) {
         if (state !== current) return
         if (current.video.currentTime !== current.lastTime) {
             current.lastTime = current.video.currentTime
-            renderFrame(current)
+            const renderMs = renderFrame(current)
+            observePerformance(current, performance.now(), null, renderMs)
         }
         schedule(current)
     })
@@ -412,9 +503,6 @@ function startVideo(video, display) {
         showTransient(video, 'GPU upscaling skipped: protected video')
         return
     }
-
-    const target = getDisplayTarget(video, display)
-    if (!target) return
 
     const parent = findVideoContainer(video)
     if (!parent) return
@@ -448,12 +536,14 @@ function startVideo(video, display) {
         return
     }
 
+    const now = performance.now()
     const current = {
         video,
         parent,
         canvas,
         renderer,
         display,
+        profileIndex: 1,
         originalOpacity: video.style.opacity,
         originalParentPosition,
         restoreParentPosition: parentPosition === 'static',
@@ -463,6 +553,19 @@ function startVideo(video, display) {
         videoFrameCallback: 0,
         resizeObserver: null,
         badge: null,
+        target: null,
+        lastMediaTime: null,
+        lastPresentedFrames: null,
+        lastDroppedFrames: readDroppedFrames(video),
+        lastPerfCheck: now,
+        lastProfileChange: now,
+        stableSince: now,
+        frameRate: 0,
+        frameRateSamples: 0,
+        frameRateProfileChosen: false,
+        renderMsAverage: 0,
+        missedFrames: 0,
+        overloadWindows: 0,
         onPlay: null,
         onPause: null,
         onSeeked: null,
@@ -470,6 +573,7 @@ function startVideo(video, display) {
         onEmptied: null
     }
     state = current
+    applyProfile(current)
 
     current.onPlay = () => {
         renderFrame(current)
@@ -477,7 +581,11 @@ function startVideo(video, display) {
     }
     current.onPause = () => renderFrame(current)
     current.onSeeked = () => renderFrame(current)
-    current.onLoadedData = () => renderFrame(current)
+    current.onLoadedData = () => {
+        current.renderer.uploadedWidth = 0
+        current.renderer.uploadedHeight = 0
+        renderFrame(current)
+    }
     current.onEmptied = () => removeState()
 
     video.addEventListener('play', current.onPlay)
@@ -525,6 +633,9 @@ function scan() {
         return
     }
 
+    if (disabledVideo && disabledVideo !== video) disabledVideo = null
+    if (disabledVideo === video) return
+
     const display = displayInfo()
     if (!display) {
         showTransient(video, 'GPU upscaling unavailable: display information missing')
@@ -556,6 +667,7 @@ function queueSync() {
 
 function syncSetting() {
     const enabled = !!configManager.get().gpu_upscaling
+    disabledVideo = null
     request4kMode(enabled)
     modeRetryCount = 0
     if (retryTimer) {
@@ -573,7 +685,7 @@ module.exports = () => {
     ipcRenderer.on('config-update', syncSetting)
 
     if (typeof MutationObserver === 'function') {
-        observer = new MutationObserver(queueSync)
+        const observer = new MutationObserver(queueSync)
         observer.observe(document.documentElement, { childList: true, subtree: true })
     }
 
