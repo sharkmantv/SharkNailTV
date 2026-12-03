@@ -399,10 +399,6 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         debugLog("onDestroy, finishing=" + isFinishing() + ", url=" + (webView != null ? webView.getUrl() : null));
         handler.removeCallbacks(retryLoad);
-        for (Runnable fallback : pendingRemoteKeyFallbacks.values()) {
-            handler.removeCallbacks(fallback);
-        }
-        pendingRemoteKeyFallbacks.clear();
         if (webView != null) {
             webView.removeJavascriptInterface("AndroidBridge");
             webView.destroy();
