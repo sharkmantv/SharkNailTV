@@ -40,16 +40,17 @@ test('keeps landscape formats and prefers supported 30 fps AVC portrait formats'
     assert.deepEqual(filtered, [landscape, portrait30Avc])
 })
 
-test('removes portrait formats the Android decoder reports as unsupported', () => {
+test('removes unsupported portrait formats when a supported lower-load fallback exists', () => {
     const unsupported = { mimeType: 'video/mp4; codecs="avc1.640028"', width: 1080, height: 1920, fps: 60 }
+    const supportedFallback = { mimeType: 'video/mp4; codecs="avc1.4d401f"', width: 720, height: 1280, fps: 30 }
     const landscape = { mimeType: 'video/mp4; codecs="avc1.640028"', width: 1920, height: 1080, fps: 60 }
 
     const filtered = filterPortraitAdaptiveFormats(
-        [landscape, unsupported],
+        [landscape, unsupported, supportedFallback],
         { isVideoFormatSupported: (_mime, width) => width < 1000 }
     )
 
-    assert.deepEqual(filtered, [landscape])
+    assert.deepEqual(filtered, [landscape, supportedFallback])
 })
 
 test('preserves original streams if the bridge rejects every portrait candidate', () => {
