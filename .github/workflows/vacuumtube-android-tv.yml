@@ -94,7 +94,7 @@ jobs:
 
       - name: Test ad filtering, SponsorBlock, Shorts decoder and 2160p AI upscaling policies
         working-directory: upstream
-        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js test/remote-key-ack.test.js test/shorts-codec-policy.test.js test/shorts-format-filter.test.js test/super-resolution-policy.test.js test/gpu-upscaler-policy.test.js
+        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js test/remote-key-ack.test.js test/settings-input-navigation.test.js test/shorts-codec-policy.test.js test/shorts-format-filter.test.js test/super-resolution-policy.test.js test/gpu-upscaler-policy.test.js
 
       - name: Bundle the patched modules for Android WebView
         working-directory: upstream
@@ -112,7 +112,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=53 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=54 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -126,7 +126,7 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='53' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='54' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
           unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false || c.gpu_upscaling !== false) process.exit(1);"
@@ -147,7 +147,7 @@ jobs:
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-Fixed-Balanced-GPU-4K-Upscaling-build-53
+          name: VacuumTube-AndroidTV-Single-Step-Remote-Navigation-build-54
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -163,7 +163,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 53,
+            "versionCode": 54,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -173,6 +173,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - fixed Balanced 4K GPU upscaling" \
-            --notes "Build 53. Removes automatic switching between Detail, Balanced and Smooth GPU profiles. The upscaler now uses one fixed Balanced 3200x1800 GPU render target, scaled by the Android TV compositor to the 3840x2160 display mode where supported. The single GPU Upscaling setting remains the only user control. No frame-rate-based profile changes, dropped-frame profile cycling or automatic quality switching. Keeps Build 46 remote navigation, Shorts changes, YouTube Super Resolution setting and the existing 4K mode request. Signed with the existing app certificate for an in-place upgrade. Actual playback smoothness requires testing on the TV."
+            --title "VacuumTube Android TV 2.1.2-tv - single-step remote navigation fix" \
+            --notes "Build 54. Fixes duplicate remote navigation. A trusted native Android key acknowledgement now cancels its pending fallback event; the fallback waits 350ms and is only dispatched when no native DOM acknowledgement arrives. Settings controller navigation uses the shared keyboard event path rather than also moving focus directly from a second controller listener. This prevents one physical direction press from moving two UI items while retaining fallback navigation for WebViews that swallow native keys. Keeps the existing ad blocking, SponsorBlock, Shorts and playback features. Signed with the existing app certificate for an in-place upgrade. Physical Sony TV remote testing is still required."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'

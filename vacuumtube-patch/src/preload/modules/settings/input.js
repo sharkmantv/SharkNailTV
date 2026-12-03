@@ -1,7 +1,5 @@
 //maps keyboard, controller and mouse events to overlay actions
 
-const controller = require('../../util/controller')
-
 const directions = {
     'ArrowUp': 'up',
     'ArrowDown': 'down',
@@ -19,21 +17,6 @@ const keyCodeNames = {
 function eventKey(event) {
     if (event.key && event.key !== 'Unidentified') return event.key;
     return keyCodeNames[event.keyCode || event.which] || '';
-}
-
-//leanback's key codes for controller buttons
-const gamepadKeys = {
-    32768: 'Enter',      //a
-    32769: 'Escape',     //b
-    32780: 'ArrowUp',    //dpad up
-    32781: 'ArrowDown',  //dpad down
-    32782: 'ArrowLeft',  //dpad left
-    32783: 'ArrowRight', //dpad right
-
-    32785: 'ArrowUp',    //left stick up
-    32786: 'ArrowDown',  //left stick down
-    32787: 'ArrowLeft',  //left stick left
-    32788: 'ArrowRight'  //left stick right
 }
 
 /**
@@ -87,13 +70,6 @@ function listen(actions) {
         const node = e.target.closest('#vt-settings-overlay-root .vt-focusable')
         if (node) actions.activate(node)
     }, true)
-
-    controller.on('down', (e) => {
-        if (!actions.isOpen() || justOpened()) return;
-
-        const key = gamepadKeys[e.code]
-        if (key) handleKey(key)
-    })
 
     return { markOpened: () => { openedAt = Date.now() } };
 }

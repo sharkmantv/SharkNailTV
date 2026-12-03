@@ -62,3 +62,11 @@ test('keypad enter is normalized to the Android TV select key', () => {
   h.listeners.keydown({ isTrusted: true, type: 'keydown', key: 'NumpadEnter', keyCode: 160, which: 160 })
   assert.deepEqual(h.acknowledgements, [15])
 })
+
+test('a trusted DOM acknowledgement cancels the queued Android fallback', () => {
+  assert.match(java, /pendingRemoteKeyFallbacks\.remove\(sequence\)/)
+  assert.match(java, /handler\.removeCallbacks\(fallback\)/)
+  assert.match(java, /pendingRemoteKeyFallbacks\.put\(sequence, fallback\)/)
+  assert.match(java, /REMOTE_KEY_FALLBACK_DELAY_MS = 350/)
+  assert.doesNotMatch(java, /acknowledgedRemoteKeys/)
+})

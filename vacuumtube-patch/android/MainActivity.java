@@ -40,7 +40,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -79,7 +78,7 @@ public class MainActivity extends Activity {
                     + "document.addEventListener('keydown',ack,true);document.addEventListener('keyup',ack,true);"
                     + "})();";
     private static final String REMOTE_KEY_ACK_TAG = "<script>" + REMOTE_KEY_ACK_SCRIPT + "</script>";
-    private static final long REMOTE_KEY_FALLBACK_DELAY_MS = 140;
+    private static final long REMOTE_KEY_FALLBACK_DELAY_MS = 350;
     private static final Pattern HEAD_TAG = Pattern.compile("<head(\\s[^>]*)?>", Pattern.CASE_INSENSITIVE);
     private static final int REQUEST_MICROPHONE = 1;
 
@@ -105,7 +104,7 @@ public class MainActivity extends Activity {
     private String userAgent;
     private byte[] bundle;
     private long remoteKeySequence;
-    private final Set<Long> acknowledgedRemoteKeys = ConcurrentHashMap.newKeySet();
+    private final Map<Long, Runnable> pendingRemoteKeyFallbacks = new ConcurrentHashMap<>();
     private Updater updater;
     private Bridge bridge;
 
@@ -408,28 +407,30 @@ public class MainActivity extends Activity {
             webView.evaluateJavascript(prepare, value -> {
                 if (webView == null) return;
 
+                // Register the fallback before dispatching the native key. The
+                // trusted DOM acknowledgement can now cancel it immediately,
+                // instead of racing a fixed-delay second key into the UI.
+                Runnable fallback = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (pendingRemoteKeyFallbacks.remove(sequence) != this) return;
+                        if (webView == null) return;
+
+                        debugLog("native remote key missed the DOM; using fallback: " + type + " " + key);
+                        dispatchRemoteKeyFallback(keyEvent);
+                        webView.evaluateJavascript(
+                                "if(window.__vtCancelRemoteKey)window.__vtCancelRemoteKey(" + sequence + ");",
+                                null);
+                    }
+                };
+                pendingRemoteKeyFallbacks.put(sequence, fallback);
+                handler.postDelayed(fallback, REMOTE_KEY_FALLBACK_DELAY_MS);
+
                 try {
                     webView.dispatchKeyEvent(keyEvent);
                 } catch (RuntimeException error) {
                     debugLog("native remote key dispatch failed", error);
                 }
-
-                handler.postDelayed(() -> {
-                    if (webView == null) return;
-
-                    // The capture listener acknowledges only trusted native DOM
-                    // events. If no acknowledgement arrived, synthesize one DOM
-                    // event so a WebView that swallowed the key cannot freeze
-                    // remote navigation indefinitely.
-                    if (!acknowledgedRemoteKeys.remove(sequence)) {
-                        debugLog("native remote key missed the DOM; using fallback: " + type + " " + key);
-                        dispatchRemoteKeyFallback(keyEvent);
-                    }
-
-                    webView.evaluateJavascript(
-                            "if(window.__vtCancelRemoteKey)window.__vtCancelRemoteKey(" + sequence + ");",
-                            null);
-                }, REMOTE_KEY_FALLBACK_DELAY_MS);
             });
             return true;
         }
@@ -440,8 +441,11 @@ public class MainActivity extends Activity {
     /** Called by the injected DOM capture listener through AndroidBridge. */
     void acknowledgeRemoteKey(long sequence) {
         if (sequence <= 0) return;
-        acknowledgedRemoteKeys.add(sequence);
-        handler.postDelayed(() -> acknowledgedRemoteKeys.remove(sequence), 2000);
+
+        // A real trusted DOM event arrived. Cancel its queued fallback so the
+        // same physical remote press cannot be applied twice.
+        Runnable fallback = pendingRemoteKeyFallbacks.remove(sequence);
+        if (fallback != null) handler.removeCallbacks(fallback);
     }
 
     /**
@@ -516,6 +520,10 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         debugLog("onDestroy, finishing=" + isFinishing() + ", url=" + (webView != null ? webView.getUrl() : null));
         handler.removeCallbacks(retryLoad);
+        for (Runnable fallback : pendingRemoteKeyFallbacks.values()) {
+            handler.removeCallbacks(fallback);
+        }
+        pendingRemoteKeyFallbacks.clear();
         if (webView != null) {
             webView.removeJavascriptInterface("AndroidBridge");
             webView.destroy();
