@@ -130,7 +130,7 @@ jobs:
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
           unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false || c.gpu_upscaling !== false) process.exit(1);"
-          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "Allow 2160p AI Upscaling"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "Allow YouTube Super Resolution"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "filterPortraitAdaptiveFormats"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "GPU Upscaling (4K Output)"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "getDisplayInfo"
