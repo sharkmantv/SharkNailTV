@@ -23,11 +23,9 @@ test('extracts decoder checks only for portrait Shorts formats', () => {
         getPortraitVideoFormat('video/mp4; codecs="avc1.640028"; width=1920; height=1080; framerate=60'),
         null
     )
-    assert.equal(
+    assert.deepEqual(
         getPortraitVideoFormat('video/mp4; codecs="avc1.640028"; width=1080; height=1920'),
         { mime: 'video/avc', width: 1080, height: 1920, frameRate: 30 }
-    ).mime,
-        'video/avc'
     )
 })
 
