@@ -91,14 +91,6 @@ final class Devices {
         }
     }
 
-    private static boolean isHardware(MediaCodecInfo info) {
-        if (Build.VERSION.SDK_INT >= 29) return info.isHardwareAccelerated();
-
-        String name = info.getName().toLowerCase(Locale.US);
-        return !(name.startsWith("omx.google.") || name.startsWith("c2.android.")
-                || name.contains(".sw.") || name.endsWith(".sw"));
-    }
-
     /** True if the device has a hardware (not software) video decoder for the mime type. */
     static boolean hasHardwareDecoder(String mime) {
         try {
