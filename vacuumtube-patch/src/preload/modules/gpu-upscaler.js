@@ -209,7 +209,8 @@ function makeRenderer(canvas) {
 
     return {
         gl, program, texture, texel, sharpness, sampler, buffer,
-        uploadedWidth: 0, uploadedHeight: 0, firstDraw: true
+        uploadedWidth: 0, uploadedHeight: 0, firstDraw: true,
+        maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE)
     }
 }
 
@@ -263,15 +264,22 @@ function profileLabel(current, target) {
 
 function updateBadge(current, target) {
     const text = profileLabel(current, target)
-    if (current.badge?.element) current.badge.element.textContent = text
-    else current.badge = setBadge(current.parent, text, true, true)
+    if (current.badge?.element) {
+        if (current.badgeText !== text) current.badge.element.textContent = text
+    } else {
+        current.badge = setBadge(current.parent, text, true, true)
+    }
+    current.badgeText = text
 }
 
 function applyProfile(current) {
     const target = getTarget(current)
     if (!target) return false
 
-    if (current.canvas.width !== target.width || current.canvas.height !== target.height) {
+    const sizeChanged = current.canvas.width !== target.width || current.canvas.height !== target.height
+    const profileChanged = current.appliedProfileIndex !== current.profileIndex
+
+    if (sizeChanged) {
         current.canvas.width = target.width
         current.canvas.height = target.height
         current.renderer.gl.viewport(0, 0, target.width, target.height)
@@ -279,10 +287,20 @@ function applyProfile(current) {
         current.renderer.uploadedHeight = 0
     }
 
-    const profile = policy.RENDER_PROFILES[current.profileIndex]
-    current.renderer.gl.uniform1f(current.renderer.sharpness, profile.sharpness)
+    if (profileChanged) {
+        const profile = policy.RENDER_PROFILES[current.profileIndex]
+        current.renderer.gl.uniform1f(current.renderer.sharpness, profile.sharpness)
+        current.appliedProfileIndex = current.profileIndex
+    }
+
+    const targetChanged = !current.target
+        || current.target.width !== target.width
+        || current.target.height !== target.height
+
     current.target = target
-    updateBadge(current, target)
+    if (sizeChanged || profileChanged || targetChanged || !current.badge) {
+        updateBadge(current, target)
+    }
     return true
 }
 
@@ -331,8 +349,8 @@ function renderFrame(current) {
 
     const video = current.video
     const gl = current.renderer.gl
-    if (current.target.width > gl.getParameter(gl.MAX_TEXTURE_SIZE)
-        || current.target.height > gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
+    if (current.target.width > current.renderer.maxTextureSize
+        || current.target.height > current.renderer.maxTextureSize) {
         showTransient(video, 'GPU upscaling unavailable: GPU texture limit')
         removeState()
         return 0
@@ -554,6 +572,8 @@ function startVideo(video, display) {
         resizeObserver: null,
         badge: null,
         target: null,
+        appliedProfileIndex: null,
+        badgeText: '',
         lastMediaTime: null,
         lastPresentedFrames: null,
         lastDroppedFrames: readDroppedFrames(video),
