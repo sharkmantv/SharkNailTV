@@ -14,7 +14,7 @@ if (source.includes("key: 'allow_2160p_ai'")) {
 
 const matches = [...source.matchAll(rowPattern)]
 if (matches.length !== 1) {
-    throw new Error(\`Expected exactly one legacy Super Resolution setting row; found \${matches.length}\`)
+    throw new Error('Expected exactly one legacy Super Resolution setting row; found ' + matches.length)
 }
 
 const patched = source.replace(rowPattern, (_match, indent) => indent + newRow)
