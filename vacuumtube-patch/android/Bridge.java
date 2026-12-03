@@ -191,6 +191,12 @@ final class Bridge {
         return Build.MODEL != null ? Build.MODEL : "Android TV";
     }
 
+    /** Acknowledges that a trusted Android remote key reached the page DOM. */
+    @JavascriptInterface
+    public void ackRemoteKey(long sequence) {
+        activity.acknowledgeRemoteKey(sequence);
+    }
+
     @JavascriptInterface
     public void reload() {
         activity.runOnUiThread(activity::reloadTv);
