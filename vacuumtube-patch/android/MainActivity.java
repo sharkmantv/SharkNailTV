@@ -39,6 +39,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,6 +58,27 @@ public class MainActivity extends Activity {
 
     private static final String BUNDLE_PATH = "/__vt/bundle.js";
     private static final String BUNDLE_TAG = "<script src=\"" + BUNDLE_PATH + "\"></script>";
+    private static final String REMOTE_KEY_ACK_SCRIPT =
+            "(function(){"
+                    + "if(window.__vtRemoteKeyAckInstalled)return;"
+                    + "window.__vtRemoteKeyAckInstalled=true;"
+                    + "var queue=window.__vtRemoteKeyQueue=[];"
+                    + "window.__vtEnqueueRemoteKey=function(seq,type,key){queue.push({seq:seq,type:type,key:key});if(queue.length>32)queue.shift();};"
+                    + "window.__vtCancelRemoteKey=function(seq){for(var i=queue.length-1;i>=0;i--){if(queue[i].seq===seq)queue.splice(i,1);}};"
+                    + "function normalize(e){var key=e.key||e.code||'';"
+                    + "if(key==='Up'||key==='DpadUp'||key==='DPAD_UP')return 'ArrowUp';if(key==='Down'||key==='DpadDown'||key==='DPAD_DOWN')return 'ArrowDown';"
+                    + "if(key==='Left'||key==='DpadLeft'||key==='DPAD_LEFT')return 'ArrowLeft';if(key==='Right'||key==='DpadRight'||key==='DPAD_RIGHT')return 'ArrowRight';"
+                    + "if(key==='NumpadEnter'||key==='DPAD_CENTER'||key==='Select')return 'Enter';"
+                    + "if(key&&key!=='Unidentified')return key;var code=e.keyCode||e.which||0;"
+                    + "if(code===19||code===38)return 'ArrowUp';if(code===20||code===40)return 'ArrowDown';"
+                    + "if(code===21||code===37)return 'ArrowLeft';if(code===22||code===39)return 'ArrowRight';"
+                    + "if(code===23||code===13||code===66||code===160)return 'Enter';return ''; }"
+                    + "function ack(e){if(!e.isTrusted)return;var key=normalize(e);for(var i=0;i<queue.length;i++){var item=queue[i];"
+                    + "if(item.type===e.type&&item.key===key){queue.splice(i,1);try{if(window.AndroidBridge&&window.AndroidBridge.ackRemoteKey)window.AndroidBridge.ackRemoteKey(item.seq);}catch(ignore){}return;}}}"
+                    + "document.addEventListener('keydown',ack,true);document.addEventListener('keyup',ack,true);"
+                    + "})();";
+    private static final String REMOTE_KEY_ACK_TAG = "<script>" + REMOTE_KEY_ACK_SCRIPT + "</script>";
+    private static final long REMOTE_KEY_FALLBACK_DELAY_MS = 140;
     private static final Pattern HEAD_TAG = Pattern.compile("<head(\\s[^>]*)?>", Pattern.CASE_INSENSITIVE);
     private static final int REQUEST_MICROPHONE = 1;
 
@@ -80,6 +103,8 @@ public class MainActivity extends Activity {
     private WebView webView;
     private String userAgent;
     private byte[] bundle;
+    private long remoteKeySequence;
+    private final Set<Long> acknowledgedRemoteKeys = ConcurrentHashMap.newKeySet();
     private Updater updater;
     private Bridge bridge;
 
@@ -268,10 +293,9 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Some Sony Google TV WebView builds report a DPAD event as unhandled even
-     * though the TV page relies on DOM key events for Leanback navigation.
-     * Deliver a bubbling KeyboardEvent as a fallback only when native WebView
-     * dispatch declines the key. Native handling remains the first choice.
+     * Sends a bubbling DOM KeyboardEvent when the trusted Android event never
+     * reaches the page's document capture listener. This covers WebViews that
+     * claim a key but drop it before YouTube's Leanback handlers see it.
      */
     private boolean dispatchRemoteKeyFallback(KeyEvent event) {
         if (webView == null || (event.getAction() != KeyEvent.ACTION_DOWN
@@ -287,7 +311,7 @@ public class MainActivity extends Activity {
         boolean repeat = event.getRepeatCount() > 0;
 
         String script = "(function(){try{"
-                + "var target=document.activeElement||document;"
+                + "var target=document;"
                 + "var e=new KeyboardEvent('" + type + "',{key:'" + key + "',code:'" + key
                 + "',bubbles:true,cancelable:true,composed:true,repeat:" + repeat + "});"
                 + "try{Object.defineProperty(e,'keyCode',{get:function(){return " + keyCode + ";}});"
@@ -304,18 +328,60 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (webView != null && isRemoteNavigationKey(event.getKeyCode())) {
-            if (!webView.hasFocus()) {
-                webView.requestFocus();
+            if (event.getAction() != KeyEvent.ACTION_DOWN && event.getAction() != KeyEvent.ACTION_UP) {
+                return true;
             }
 
-            // Send the original Android event to Chromium first. Only synthesize
-            // a DOM event if WebView explicitly declines to handle it.
-            if (webView.dispatchKeyEvent(event)) return true;
-            if (dispatchRemoteKeyFallback(event)) return true;
-            return true; // consume orphaned DPAD events instead of losing TV navigation
+            // Ask Chromium to handle the real Android event first, but do not
+            // trust WebView's boolean return value as proof that YouTube's DOM
+            // actually received it. Some TV WebViews report the key as handled
+            // while dropping it before the Leanback page sees it.
+            webView.requestFocus();
+            final KeyEvent keyEvent = new KeyEvent(event);
+            final long sequence = ++remoteKeySequence;
+            final String type = keyEvent.getAction() == KeyEvent.ACTION_DOWN ? "keydown" : "keyup";
+            final String key = remoteKeyName(keyEvent.getKeyCode());
+            final String prepare = REMOTE_KEY_ACK_SCRIPT
+                    + "if(window.__vtEnqueueRemoteKey)window.__vtEnqueueRemoteKey(" + sequence
+                    + ",\"" + type + "\",\"" + key + "\");";
+
+            webView.evaluateJavascript(prepare, value -> {
+                if (webView == null) return;
+
+                try {
+                    webView.dispatchKeyEvent(keyEvent);
+                } catch (RuntimeException error) {
+                    debugLog("native remote key dispatch failed", error);
+                }
+
+                handler.postDelayed(() -> {
+                    if (webView == null) return;
+
+                    // The capture listener acknowledges only trusted native DOM
+                    // events. If no acknowledgement arrived, synthesize one DOM
+                    // event so a WebView that swallowed the key cannot freeze
+                    // remote navigation indefinitely.
+                    if (!acknowledgedRemoteKeys.remove(sequence)) {
+                        debugLog("native remote key missed the DOM; using fallback: " + type + " " + key);
+                        dispatchRemoteKeyFallback(keyEvent);
+                    }
+
+                    webView.evaluateJavascript(
+                            "if(window.__vtCancelRemoteKey)window.__vtCancelRemoteKey(" + sequence + ");",
+                            null);
+                }, REMOTE_KEY_FALLBACK_DELAY_MS);
+            });
+            return true;
         }
 
         return super.dispatchKeyEvent(event);
+    }
+
+    /** Called by the injected DOM capture listener through AndroidBridge. */
+    void acknowledgeRemoteKey(long sequence) {
+        if (sequence <= 0) return;
+        acknowledgedRemoteKeys.add(sequence);
+        handler.postDelayed(() -> acknowledgedRemoteKeys.remove(sequence), 2000);
     }
 
     /**
@@ -339,7 +405,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) webView.requestFocus();
+        if (webView != null) {
+            webView.requestFocus();
+            notifyPageFocus(true);
+        }
         if (updater != null) updater.resumePendingInstall();
     }
 
@@ -348,8 +417,21 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             hideSystemUi();
-            if (webView != null) webView.requestFocus();
+            if (webView != null) {
+                webView.requestFocus();
+                notifyPageFocus(true);
+            }
+        } else {
+            notifyPageFocus(false);
         }
+    }
+
+    private void notifyPageFocus(boolean hasFocus) {
+        if (webView == null) return;
+        String event = hasFocus ? "focus" : "blur";
+        webView.evaluateJavascript(
+                "(function(){try{if(window.__vtEmit)window.__vtEmit('" + event + "');}catch(ignore){}})();",
+                null);
     }
 
     @SuppressWarnings("deprecation")
@@ -460,7 +542,7 @@ public class MainActivity extends Activity {
             Matcher head = HEAD_TAG.matcher(html);
             if (!head.find()) return null;
 
-            String patched = html.substring(0, head.end()) + BUNDLE_TAG + html.substring(head.end());
+            String patched = html.substring(0, head.end()) + REMOTE_KEY_ACK_TAG + BUNDLE_TAG + html.substring(head.end());
 
             Map<String, String> headers = new HashMap<>();
             for (Map.Entry<String, List<String>> header : responseHeaders.entrySet()) {
@@ -573,6 +655,10 @@ public class MainActivity extends Activity {
             CookieManager.getInstance().flush();
 
             if (url == null || !url.startsWith(TV_URL)) return;
+
+            // Also install after normal WebView loads if the HTML patch could not run.
+            view.evaluateJavascript(REMOTE_KEY_ACK_SCRIPT, null);
+            if (hasWindowFocus()) notifyPageFocus(true);
 
             if (!statusShown) {
                 statusShown = true;
