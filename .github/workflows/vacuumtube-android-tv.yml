@@ -112,7 +112,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=54 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=55 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -126,7 +126,7 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='54' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='55' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
           unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false || c.gpu_upscaling !== false) process.exit(1);"
@@ -139,6 +139,7 @@ jobs:
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "4K GPU ACTIVE"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "set4kOutputMode"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "FIXED_PROFILE"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "FULL 4K"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "4K GPU ACTIVE"
           if unzip -p "$APK" assets/vacuumtube.js | grep -Fq "adaptive profile changed to"; then exit 1; fi
           cp "$APK" "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk"
@@ -147,7 +148,7 @@ jobs:
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-Single-Step-Remote-Navigation-build-54
+          name: VacuumTube-AndroidTV-Full-4K-Upscaling-build-55
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -163,7 +164,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 54,
+            "versionCode": 55,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -173,6 +174,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - single-step remote navigation fix" \
-            --notes "Build 54. Fixes duplicate remote navigation. A trusted native Android key acknowledgement now cancels its pending fallback event; the fallback waits 350ms and is only dispatched when no native DOM acknowledgement arrives. Settings controller navigation uses the shared keyboard event path rather than also moving focus directly from a second controller listener. This prevents one physical direction press from moving two UI items while retaining fallback navigation for WebViews that swallow native keys. Keeps the existing ad blocking, SponsorBlock, Shorts and playback features. Signed with the existing app certificate for an in-place upgrade. Physical Sony TV remote testing is still required."
+            --title "VacuumTube Android TV 2.1.2-tv - fixed full 4K GPU upscaling" \
+            --notes "Build 55. Restores the fixed GPU upscaler target to full 3840x2160 for landscape video and 2160x3840 for portrait video on supported 4K displays, replacing the reduced 3200x1800 Full HD-adjacent render target. The mode remains opt-in, with one ON/OFF setting and no automatic profile switching. The on-screen status identifies FULL 4K. This increases GPU workload compared with the reduced target and should be disabled if the TV shows stutter or excessive heat. Keeps the Build 54 single-step remote navigation fix, ad blocking, SponsorBlock and Shorts changes. Signed with the existing app certificate for an in-place upgrade. Actual performance requires testing on the Sony TV."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'

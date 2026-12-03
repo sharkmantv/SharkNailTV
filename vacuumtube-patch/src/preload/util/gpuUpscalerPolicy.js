@@ -1,7 +1,7 @@
 const FIXED_PROFILE = {
-    name: 'Balanced',
-    width: 3200,
-    height: 1800,
+    name: 'Full 4K',
+    width: 3840,
+    height: 2160,
     sharpness: 0.08
 }
 

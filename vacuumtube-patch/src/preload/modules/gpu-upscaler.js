@@ -1,6 +1,6 @@
-// Fixed Balanced device-side 4K output upscaler for YouTube HTML5 video.
-// Uses one stable 3200x1800 GPU render target scaled by the Android TV compositor
-// to 3840x2160. No automatic profile cycling or quality switching.
+// Fixed Full 4K device-side upscaler for YouTube HTML5 video.
+// Uses one 3840x2160 GPU render target on supported 4K displays.
+// No automatic profile cycling or quality switching.
 
 const configManager = require('../config')
 const { ipcRenderer } = require('electron')
@@ -252,7 +252,7 @@ function getTarget(current) {
 function profileLabel(current, target) {
     return '4K GPU ACTIVE · ' + current.video.videoWidth + '×' + current.video.videoHeight
         + ' → GPU ' + target.width + '×' + target.height
-        + ' → 3840×2160 DISPLAY · BALANCED'
+        + ' → 3840×2160 DISPLAY · FULL 4K'
 }
 
 function updateBadge(current, target) {
