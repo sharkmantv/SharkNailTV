@@ -64,6 +64,7 @@ final class Bridge {
             if (version < 9) {
                 // The TV build now enables SponsorBlock by default, including every supported skip category.
                 // Existing users receive this once; later manual changes are preserved.
+                merged.put("adblock", true);
                 merged.put("sponsorblock", true);
                 merged.put("sponsorblock_skip_sponsor", true);
                 merged.put("sponsorblock_skip_selfpromo", true);
