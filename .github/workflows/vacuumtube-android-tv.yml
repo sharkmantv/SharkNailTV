@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: vacuumtube-android-tv-\${{ github.event.pull_request.head.ref || github.ref }}
+  group: vacuumtube-android-tv-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -123,8 +123,8 @@ jobs:
 
       - name: Publish the Android TV update and OTA manifest
         env:
-          GH_TOKEN: \${{ github.token }}
-          GH_REPO: \${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
@@ -132,7 +132,7 @@ jobs:
           {
             "versionCode": 43,
             "versionName": "2.1.2-tv",
-            "apk": "https://github.com/\${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
+            "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
           JSON
           gh release delete android-latest --repo "$GH_REPO" --cleanup-tag --yes || true
