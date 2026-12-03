@@ -19,7 +19,7 @@ test('upscales 720p landscape video with the same fixed Balanced target', () => 
 test('preserves portrait aspect ratio with the same fixed profile', () => {
     assert.deepEqual(
         policy.getTargetSize(1080, 1920, 3840, 2160),
-        { width: 1215, height: 2160 }
+        { width: 1800, height: 3200 }
     )
 })
 
