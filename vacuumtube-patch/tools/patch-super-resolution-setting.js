@@ -3,26 +3,25 @@ const fs = require('node:fs')
 const file = process.argv[2]
 if (!file) throw new Error('Usage: node patch-super-resolution-setting.js <upstream schema.js>')
 
-let source = fs.readFileSync(file, 'utf8')
-const legacyPattern = /^(\s*)\{ type: 'toggle', key: 'remove_super_resolution' \},$/gm
-const behaviorPattern = /^(\s*)\{ type: 'toggle', key: 'default_guest_mode' \},$/gm
-const newRow = "{ type: 'toggle', key: 'allow_2160p_ai', title: 'Allow 2160p AI Upscaling', description: 'Allows YouTube to offer its AI-upscaled 2160p quality for eligible videos when available. It does not create a 2160p stream if YouTube does not supply one. Higher quality uses more bandwidth and decoding power; reopen the video after changing.' },"
+const source = fs.readFileSync(file, 'utf8')
+const qualityRow = /^(\s*)\{ type: 'toggle', key: 'remove_super_resolution' \},$/gm
+const rows = [
+    "{ type: 'toggle', key: 'allow_2160p_ai', title: 'Allow YouTube Super Resolution', description: 'Allows YouTube-provided enhanced renditions when available. It does not create a 2160p stream.' },",
+    "{ type: 'toggle', key: 'gpu_upscaling', title: 'GPU Upscaling (4K Output)', description: 'Uses the device GPU to scale and sharpen video for a 4K display. Experimental; requires a 4K display and may increase GPU load. The YouTube quality menu continues to show the source stream resolution.' },"
+]
 
-if (source.includes("key: 'allow_2160p_ai'")) {
-    console.log('2160p AI Upscaling setting is already present')
+if (source.includes("key: 'gpu_upscaling'")) {
+    console.log('GPU Upscaling setting is already present')
     process.exit(0)
 }
 
-const legacyMatches = [...source.matchAll(legacyPattern)]
-const behaviorMatches = [...source.matchAll(behaviorPattern)]
-if (legacyMatches.length !== 1 || behaviorMatches.length !== 1) {
-    throw new Error('Expected exactly one legacy Super Resolution row and one General > Behavior default_guest_mode row')
+const matches = [...source.matchAll(qualityRow)]
+if (matches.length !== 1) {
+    throw new Error('Expected exactly one legacy Remove Super Resolution row in Playback > Quality; found ' + matches.length)
 }
 
-source = source.replace(legacyPattern, '')
-source = source.replace(behaviorPattern, (_match, indent) =>
-    indent + "{ type: 'toggle', key: 'default_guest_mode' },\n" + indent + newRow
+const patched = source.replace(qualityRow, (_match, indent) =>
+    rows.map((row) => indent + row).join('\n')
 )
-
-fs.writeFileSync(file, source)
-console.log('Moved Allow 2160p AI Upscaling into General > Behavior')
+fs.writeFileSync(file, patched)
+console.log('Added YouTube Super Resolution and GPU Upscaling to Playback > Quality')

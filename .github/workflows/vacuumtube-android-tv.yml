@@ -67,6 +67,8 @@ jobs:
           cp vacuumtube-patch/src/preload/modules/h5vcc/index.js upstream/src/preload/modules/h5vcc/index.js
           cp vacuumtube-patch/android/js/h5vcc-android.js upstream/android/js/h5vcc-android.js
           cp vacuumtube-patch/src/preload/modules/shorts-format-filter.js upstream/src/preload/modules/shorts-format-filter.js
+          cp vacuumtube-patch/src/preload/modules/gpu-upscaler.js upstream/src/preload/modules/gpu-upscaler.js
+          cp vacuumtube-patch/src/preload/util/gpuUpscalerPolicy.js upstream/src/preload/util/gpuUpscalerPolicy.js
           cp vacuumtube-patch/src/preload/util/superResolutionPolicy.js upstream/src/preload/util/superResolutionPolicy.js
           node vacuumtube-patch/tools/patch-super-resolution-setting.js upstream/src/preload/modules/settings/schema.js
           cp vacuumtube-patch/src/preload/util/shortsCodecPolicy.js upstream/src/preload/util/shortsCodecPolicy.js
@@ -82,6 +84,8 @@ jobs:
           node --check upstream/src/preload/modules/h5vcc/index.js
           node --check upstream/android/js/h5vcc-android.js
           node --check upstream/src/preload/modules/shorts-format-filter.js
+          node --check upstream/src/preload/modules/gpu-upscaler.js
+          node --check upstream/src/preload/util/gpuUpscalerPolicy.js
           node --check upstream/src/preload/util/superResolutionPolicy.js
           node --check upstream/src/preload/modules/settings/schema.js
           node --check vacuumtube-patch/tools/patch-super-resolution-setting.js
@@ -90,7 +94,7 @@ jobs:
 
       - name: Test ad filtering, SponsorBlock, Shorts decoder and 2160p AI upscaling policies
         working-directory: upstream
-        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js test/remote-key-ack.test.js test/shorts-codec-policy.test.js test/shorts-format-filter.test.js test/super-resolution-policy.test.js
+        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js test/remote-key-ack.test.js test/shorts-codec-policy.test.js test/shorts-format-filter.test.js test/super-resolution-policy.test.js test/gpu-upscaler-policy.test.js
 
       - name: Bundle the patched modules for Android WebView
         working-directory: upstream
@@ -99,7 +103,7 @@ jobs:
         run: |
           set -euo pipefail
           node android/build-js.mjs
-          node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('android/app/src/main/assets/config-defaults.json','utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) throw new Error('Ad/SponsorBlock defaults are not enabled'); if(c.allow_2160p_ai !== false) throw new Error('2160p AI upscaling must remain opt-in by default'); console.log('Ad/SponsorBlock defaults and opt-in 2160p AI setting verified')"
+          node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('android/app/src/main/assets/config-defaults.json','utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) throw new Error('Ad/SponsorBlock defaults are not enabled'); if(c.allow_2160p_ai !== false || c.gpu_upscaling !== false) throw new Error('4K upscaling features must remain opt-in by default'); console.log('Ad/SponsorBlock defaults and opt-in 2160p AI setting verified')"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -108,7 +112,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=49 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=50 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -122,12 +126,14 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='49' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='50' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
-          unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false) process.exit(1);"
+          unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false || c.gpu_upscaling !== false) process.exit(1);"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "Allow 2160p AI Upscaling"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "filterPortraitAdaptiveFormats"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "GPU Upscaling (4K Output)"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "getDisplayInfo"
           unzip -p "$APK" assets/vacuumtube.js | grep -Fq "3840x2160"
           cp "$APK" "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk"
           sha256sum "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk" | tee "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk.sha256"
@@ -135,7 +141,7 @@ jobs:
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-Shorts-Decoder-and-2160p-Fix-build-49
+          name: VacuumTube-AndroidTV-GPU-4K-Upscaling-build-50
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -151,7 +157,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 49,
+            "versionCode": 50,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -161,6 +167,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - Shorts stream filtering and 2160p setting fix" \
-            --notes "Build 49. Corrects the Android-specific H5VCC resolution override so Allow 2160p AI Upscaling can raise the video container cap to 3840x2160 without enabling 8K. Moves the setting into General > Behavior for easier access. Adds filtering of actual portrait adaptive video formats using Android MediaCodec capability checks, preferring supported 30 fps AVC streams when available while leaving landscape streams unchanged. Keeps the Build 46 remote-navigation, ad filtering and SponsorBlock changes. Signed with the existing app certificate for an in-place upgrade. Actual Shorts playback still requires device testing."
+            --title "VacuumTube Android TV 2.1.2-tv - experimental GPU 4K upscaling" \
+            --notes "Build 50. Adds an experimental opt-in GPU 4K output upscaler in Playback > Quality. On a physical 3840x2160 display, the WebGL renderer scales eligible non-DRM HTML5 video to the 4K output canvas with mild edge sharpening. It does not create a native YouTube 2160p stream or change the source quality shown by YouTube. If the device, WebGL, video-origin security or decoder path does not permit frame sampling, the original video remains visible and playback continues normally. Keeps the separate YouTube Super Resolution pass-through setting, Build 46 remote-navigation changes, and the existing Shorts-format policy. Signed with the existing app certificate for an in-place upgrade. Actual GPU overlay and performance require device testing."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'

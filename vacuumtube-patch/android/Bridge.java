@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
 
@@ -189,6 +190,29 @@ final class Bridge {
     @JavascriptInterface
     public String getDeviceName() {
         return Build.MODEL != null ? Build.MODEL : "Android TV";
+    }
+
+    /**
+     * Returns the physical display mode dimensions so the WebView can only enable
+     * 4K GPU output when the connected Android TV display is actually 2160p.
+     */
+    @JavascriptInterface
+    public String getDisplayInfo() {
+        DisplayMetrics metrics = new DisplayMetrics();
+        try {
+            activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+        } catch (RuntimeException error) {
+            activity.debugLog("could not read physical display metrics", error);
+        }
+
+        JSONObject info = new JSONObject();
+        try {
+            info.put("width", Math.max(metrics.widthPixels, metrics.heightPixels));
+            info.put("height", Math.min(metrics.widthPixels, metrics.heightPixels));
+            info.put("density", metrics.density);
+        } catch (JSONException ignored) {
+        }
+        return info.toString();
     }
 
     /** Acknowledges that a trusted Android remote key reached the page DOM. */
