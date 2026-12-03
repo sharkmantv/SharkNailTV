@@ -139,6 +139,15 @@ function findVideo() {
         || document.querySelector('video')
 }
 
+function findVideoContainer(video) {
+    let node = video.parentElement
+    while (node && node !== document.body) {
+        if (node.classList && node.classList.contains('html5-video-container')) return node
+        node = node.parentElement
+    }
+    return video.parentElement
+}
+
 function removeState() {
     if (!state) return
 
@@ -161,6 +170,9 @@ function removeState() {
 
     if (old.video.style.opacity === '0.001') {
         old.video.style.opacity = old.originalOpacity
+    }
+    if (old.restoreParentPosition && old.parent.style.position === 'relative') {
+        old.parent.style.position = old.originalParentPosition
     }
 
     try {
@@ -299,7 +311,7 @@ function startVideo(video) {
         return
     }
 
-    const parent = video.closest('.html5-video-container') || video.parentElement
+    const parent = findVideoContainer(video)
     if (!parent) return
 
     const canvas = document.createElement('canvas')
@@ -338,6 +350,7 @@ function startVideo(video) {
         display,
         originalOpacity: video.style.opacity,
         originalParentPosition,
+        restoreParentPosition: parentPosition === 'static',
         videoHidden: false,
         lastTime: -1,
         raf: 0,
@@ -412,6 +425,13 @@ module.exports = () => {
         observer = new MutationObserver(queueSync)
         observer.observe(document.documentElement, { childList: true, subtree: true })
     }
+
+    document.addEventListener('loadeddata', (event) => {
+        if (event.target && event.target.tagName === 'VIDEO' && configManager.get().gpu_upscaling) queueSync()
+    }, true)
+    document.addEventListener('emptied', (event) => {
+        if (event.target && event.target.tagName === 'VIDEO' && state?.video === event.target) removeState()
+    }, true)
 
     window.addEventListener('resize', () => {
         if (state) renderFrame(state)
