@@ -29,6 +29,8 @@ const defaults = { //mess
     dearrow: false, //replaces titles and thumbnails with more accurate and less sensationalized versions from a crowdsourced database (https://dearrow.ajay.app/)
     dislikes: false, //readds youtube dislikes via https://www.returnyoutubedislike.com/
     remove_super_resolution: false, //block "super resolution" (ai upscaled qualities)
+    allow_2160p_ai: false, //allow YouTube-provided Super Resolution renditions when available
+    gpu_upscaling: false, //render video through the experimental WebGL 4K upscaler on 4K displays
     hide_shorts: false, //hide youtube shorts from homepage
     block_continue_watching: false, //blocks the "Video paused. Continue watching?" prompt that appears after being idle for a while
     h264ify: false, // enable codec blocking feature 

@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -30,11 +31,15 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -82,6 +87,7 @@ public class MainActivity extends Activity {
     private byte[] bundle;
     private Updater updater;
     private Bridge bridge;
+    private boolean documentStartInjection;
 
     /** Logging is off unless "Debug Info" is switched on in the settings (real crashes are still logged with Log.e). */
     void debugLog(String message) {
@@ -159,6 +165,7 @@ public class MainActivity extends Activity {
         webView.setFocusableInTouchMode(true);
         webView.requestFocus();
 
+        installDocumentStartScript();
         webView.loadUrl(TV_URL);
     }
 
@@ -187,6 +194,121 @@ public class MainActivity extends Activity {
         } catch (PackageManager.NameNotFoundException e) {
             return "2.0.2";
         }
+    }
+
+    /**
+     * Ask Android TV to use a supported 4K physical display mode while GPU
+     * upscaling is enabled. This is a window preference, not a forced mode:
+     * Android may ignore it when the display or system policy does not allow it.
+     */
+    @TargetApi(23)
+    void set4kOutputMode(boolean enabled) {
+        Runnable changeMode = () -> {
+            if (Build.VERSION.SDK_INT < 23) {
+                debugLog("4K display-mode requests require Android 6.0 or newer");
+                return;
+            }
+
+            try {
+                Display display = getWindowManager().getDefaultDisplay();
+                WindowManager.LayoutParams params = getWindow().getAttributes();
+
+                if (!enabled) {
+                    params.preferredDisplayModeId = 0;
+                    getWindow().setAttributes(params);
+                    debugLog("cleared preferred 4K display mode");
+                    return;
+                }
+
+                Display.Mode current = display.getMode();
+                Display.Mode best = null;
+                float currentRefresh = current.getRefreshRate();
+
+                for (Display.Mode mode : display.getSupportedModes()) {
+                    int width = Math.max(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+                    int height = Math.min(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+                    if (width < 3840 || height < 2160) continue;
+
+                    if (best == null
+                            || Math.abs(mode.getRefreshRate() - currentRefresh)
+                            < Math.abs(best.getRefreshRate() - currentRefresh)) {
+                        best = mode;
+                    }
+                }
+
+                if (best == null) {
+                    debugLog("no 3840x2160 display mode is exposed by Android");
+                    return;
+                }
+
+                params.preferredDisplayModeId = best.getModeId();
+                getWindow().setAttributes(params);
+                debugLog("requested 4K display mode "
+                        + best.getPhysicalWidth() + "x" + best.getPhysicalHeight()
+                        + "@" + best.getRefreshRate() + "Hz");
+            } catch (RuntimeException error) {
+                debugLog("could not request 4K display mode", error);
+            }
+        };
+
+        if (Looper.myLooper() == Looper.getMainLooper()) changeMode.run();
+        else runOnUiThread(changeMode);
+    }
+
+    /**
+     * Prefer WebView's native document-start injection. This lets WebView fetch and render
+     * YouTube's TV document directly instead of synchronously fetching and rewriting its HTML.
+     * Older WebViews keep the existing HTML-injection path as a compatibility fallback.
+     */
+    private void installDocumentStartScript() {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                debugLog("document-start scripts unavailable; using HTML injection fallback");
+                return;
+            }
+
+            byte[] data = bundle();
+            if (data == null) {
+                debugLog("preload bundle missing; keeping HTML injection fallback");
+                return;
+            }
+
+            String source = new String(data, java.nio.charset.Charset.forName("UTF-8"));
+            String guarded = "(function(){if(window.top!==window.self)return;\n" + source + "\n})();";
+            WebViewCompat.addDocumentStartJavaScript(
+                    webView, guarded, Collections.singleton("https://www.youtube.com"));
+            documentStartInjection = true;
+            debugLog("native document-start preload installed; YouTube page loads directly");
+        } catch (RuntimeException error) {
+            documentStartInjection = false;
+            debugLog("native document-start injection failed; using HTML injection fallback", error);
+        }
+    }
+
+    /**
+     * Opens the VacuumTube overlay from YouTube's native settings action.
+     * The TV settings command can arrive before the async preload module finishes
+     * registering its global function, so retry briefly instead of silently doing nothing.
+     */
+    void openSettingsOverlay() {
+        runOnUiThread(new Runnable() {
+            private int attempts = 0;
+
+            @Override
+            public void run() {
+                if (webView == null || isFinishing()) return;
+                webView.requestFocus();
+                webView.evaluateJavascript(
+                        "(function(){if(typeof window.vtOpenSettingsOverlay==='function'){window.vtOpenSettingsOverlay();return 'opened';}return 'pending';})()",
+                        value -> {
+                            if (!"\"opened\"".equals(value) && attempts++ < 40) {
+                                handler.postDelayed(this, 100);
+                            } else if (!"\"opened\"".equals(value)) {
+                                debugLog("VacuumTube settings overlay did not register after retry");
+                            }
+                        });
+            }
+        });
     }
 
     void reloadTv() {
@@ -256,9 +378,13 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (webView != null && isRemoteNavigationKey(event.getKeyCode()) && !webView.hasFocus()) {
+        // Keep the WebView focused, then let Android's normal Activity/Window
+        // dispatch path deliver the physical DPAD event exactly once.
+        // Do not manually redispatch it or schedule a synthetic JS fallback:
+        // delayed fallback keys can arrive after a later press and move focus
+        // twice or in the wrong direction.
+        if (webView != null && isRemoteNavigationKey(event.getKeyCode())) {
             webView.requestFocus();
-            return webView.dispatchKeyEvent(event);
         }
         return super.dispatchKeyEvent(event);
     }
@@ -284,7 +410,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) webView.requestFocus();
+        if (webView != null) {
+            webView.requestFocus();
+            notifyPageFocus(true);
+        }
         if (updater != null) updater.resumePendingInstall();
     }
 
@@ -293,8 +422,21 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             hideSystemUi();
-            if (webView != null) webView.requestFocus();
+            if (webView != null) {
+                webView.requestFocus();
+                notifyPageFocus(true);
+            }
+        } else {
+            notifyPageFocus(false);
         }
+    }
+
+    private void notifyPageFocus(boolean hasFocus) {
+        if (webView == null) return;
+        String event = hasFocus ? "focus" : "blur";
+        webView.evaluateJavascript(
+                "(function(){try{if(window.__vtEmit)window.__vtEmit('" + event + "');}catch(ignore){}})();",
+                null);
     }
 
     @SuppressWarnings("deprecation")
@@ -490,7 +632,7 @@ public class MainActivity extends Activity {
                 String path = uri.getPath();
                 if (BUNDLE_PATH.equals(path)) return bundleResponse();
 
-                if (request.isForMainFrame() && "/tv".equals(path) && "GET".equals(request.getMethod())) {
+                if (!documentStartInjection && request.isForMainFrame() && "/tv".equals(path) && "GET".equals(request.getMethod())) {
                     return patchedDocument(uri.toString(), request.getRequestHeaders());
                 }
             }
@@ -514,10 +656,23 @@ public class MainActivity extends Activity {
         }
 
         @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+            if (request.isForMainFrame() && request.getUrl() != null
+                    && request.getUrl().toString().startsWith(TV_URL)
+                    && errorResponse.getStatusCode() >= 400) {
+                showOffline("YouTube returned HTTP " + errorResponse.getStatusCode()
+                        + " " + errorResponse.getReasonPhrase());
+            }
+        }
+
+        @Override
         public void onPageFinished(WebView view, String url) {
             CookieManager.getInstance().flush();
 
             if (url == null || !url.startsWith(TV_URL)) return;
+
+            // Also install after normal WebView loads if the HTML patch could not run.
+            if (hasWindowFocus()) notifyPageFocus(true);
 
             if (!statusShown) {
                 statusShown = true;

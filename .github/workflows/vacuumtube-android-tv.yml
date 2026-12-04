@@ -1,6 +1,11 @@
 name: VacuumTube Android TV ads and navigation fix
 
 on:
+  push:
+    branches: [vacuumtube-sony-bravia-nav-fix]
+    paths:
+      - 'vacuumtube-patch/**'
+      - '.github/workflows/vacuumtube-android-tv.yml'
   pull_request:
     branches: [main]
     paths:
@@ -16,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'vacuumtube-ads-nav-fix' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'vacuumtube-sony-bravia-nav-fix' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref_name == 'vacuumtube-sony-bravia-nav-fix')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -50,29 +55,57 @@ jobs:
           git -C upstream checkout f1abc17e5e674578cb0c439082e95a6cb21956e6
           test "$(node -p "require('./upstream/package.json').version")" = "2.1.2"
 
-      - name: Apply ad, SponsorBlock and Android TV navigation fixes
+      - name: Apply ad, SponsorBlock, remote navigation, Shorts decoder and optional 2160p AI upscaling fixes
         run: |
           set -euo pipefail
           cp vacuumtube-patch/src/config.js upstream/src/config.js
           cp vacuumtube-patch/android/Bridge.java upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/Bridge.java
+          cp vacuumtube-patch/android/app/build.gradle upstream/android/app/build.gradle
+          cp vacuumtube-patch/android/Devices.java upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/Devices.java
           cp vacuumtube-patch/android/MainActivity.java upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/MainActivity.java
+          cp vacuumtube-patch/src/preload/modules/leanback-settings.js upstream/src/preload/modules/leanback-settings.js
           cp vacuumtube-patch/src/preload/modules/settings/input.js upstream/src/preload/modules/settings/input.js
+          cp vacuumtube-patch/src/preload/modules/settings/style.css upstream/src/preload/modules/settings/style.css
           cp vacuumtube-patch/src/preload/modules/controller-support.js upstream/src/preload/modules/controller-support.js
           cp vacuumtube-patch/src/preload/util/adblockPolicy.js upstream/src/preload/util/adblockPolicy.js
           cp vacuumtube-patch/src/preload/util/sponsorblockPolicy.js upstream/src/preload/util/sponsorblockPolicy.js
           cp vacuumtube-patch/src/preload/modules/adblock.js upstream/src/preload/modules/adblock.js
+          cp vacuumtube-patch/src/preload/modules/media-capabilities.js upstream/src/preload/modules/media-capabilities.js
+          cp vacuumtube-patch/src/preload/modules/remove-super-resolution.js upstream/src/preload/modules/remove-super-resolution.js
+          cp vacuumtube-patch/src/preload/modules/h5vcc/index.js upstream/src/preload/modules/h5vcc/index.js
+          cp vacuumtube-patch/android/js/h5vcc-android.js upstream/android/js/h5vcc-android.js
+          cp vacuumtube-patch/src/preload/modules/shorts-format-filter.js upstream/src/preload/modules/shorts-format-filter.js
+          cp vacuumtube-patch/src/preload/modules/gpu-upscaler.js upstream/src/preload/modules/gpu-upscaler.js
+          cp vacuumtube-patch/src/preload/util/gpuUpscalerPolicy.js upstream/src/preload/util/gpuUpscalerPolicy.js
+          cp vacuumtube-patch/src/preload/util/superResolutionPolicy.js upstream/src/preload/util/superResolutionPolicy.js
+          node vacuumtube-patch/tools/patch-super-resolution-setting.js upstream/src/preload/modules/settings/schema.js
+          cp vacuumtube-patch/src/preload/util/shortsCodecPolicy.js upstream/src/preload/util/shortsCodecPolicy.js
           cp vacuumtube-patch/src/preload/modules/sponsorblock.js upstream/src/preload/modules/sponsorblock.js
           cp vacuumtube-patch/test/*.test.js upstream/test/
           node --check upstream/src/preload/modules/settings/input.js
+          node --check upstream/src/preload/modules/leanback-settings.js
           node --check upstream/src/preload/modules/controller-support.js
           node --check upstream/src/preload/util/adblockPolicy.js
           node --check upstream/src/preload/util/sponsorblockPolicy.js
           node --check upstream/src/preload/modules/adblock.js
+          node --check upstream/src/preload/modules/media-capabilities.js
+          node --check upstream/src/preload/modules/remove-super-resolution.js
+          node --check upstream/src/preload/modules/h5vcc/index.js
+          node --check upstream/android/js/h5vcc-android.js
+          node --check upstream/src/preload/modules/shorts-format-filter.js
+          node --check upstream/src/preload/modules/gpu-upscaler.js
+          node --check upstream/src/preload/util/gpuUpscalerPolicy.js
+          node --check upstream/src/preload/util/superResolutionPolicy.js
+          node --check upstream/src/preload/modules/settings/schema.js
+          node --check vacuumtube-patch/tools/patch-super-resolution-setting.js
+          node --check upstream/src/preload/util/shortsCodecPolicy.js
           node --check upstream/src/preload/modules/sponsorblock.js
+          grep -q "androidx.webkit:webkit:1.11.0" upstream/android/app/build.gradle
+          grep -q "DOCUMENT_START_SCRIPT" upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/MainActivity.java
 
-      - name: Test ad filtering and SponsorBlock scheduling
+      - name: Test ad filtering, SponsorBlock, Shorts decoder and 2160p AI upscaling policies
         working-directory: upstream
-        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js
+        run: node --test test/adblock-policy.test.js test/sponsorblock-policy.test.js test/remote-key-ack.test.js test/settings-input-navigation.test.js test/settings-layout.test.js test/shorts-codec-policy.test.js test/shorts-format-filter.test.js test/super-resolution-policy.test.js test/gpu-upscaler-policy.test.js
 
       - name: Bundle the patched modules for Android WebView
         working-directory: upstream
@@ -81,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           node android/build-js.mjs
-          node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('android/app/src/main/assets/config-defaults.json','utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) throw new Error('Ad/SponsorBlock defaults are not enabled'); console.log('Ad blocker and all SponsorBlock categories default to ON')"
+          node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('android/app/src/main/assets/config-defaults.json','utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) throw new Error('Ad/SponsorBlock defaults are not enabled'); if(c.allow_2160p_ai !== false || c.gpu_upscaling !== false) throw new Error('4K upscaling features must remain opt-in by default'); console.log('Ad/SponsorBlock defaults and opt-in 2160p AI setting verified')"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -90,7 +123,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=43 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=60 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -104,17 +137,29 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='43' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='60' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
-          unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k])) process.exit(1);"
+          unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false || c.gpu_upscaling !== false) process.exit(1);"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "Allow YouTube Super Resolution"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "filterPortraitAdaptiveFormats"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "GPU Upscaling (4K Output)"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "getDisplayInfo"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "MAX_OUTPUT_WIDTH"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "MAX_OUTPUT_HEIGHT"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "4K GPU ACTIVE"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "set4kOutputMode"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "FIXED_PROFILE"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "FULL 4K"
+          unzip -p "$APK" assets/vacuumtube.js | grep -Fq "4K GPU ACTIVE"
+          if unzip -p "$APK" assets/vacuumtube.js | grep -Fq "adaptive profile changed to"; then exit 1; fi
           cp "$APK" "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk"
           sha256sum "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk" | tee "$GITHUB_WORKSPACE/VacuumTube-AndroidTV.apk.sha256"
 
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-AdsFix-build-43
+          name: VacuumTube-AndroidTV-Settings-Layout-Fix-Ad-SponsorBlock-build-60
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -130,7 +175,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 43,
+            "versionCode": 60,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -140,6 +185,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - Ads and SponsorBlock fix" \
-            --notes "Build 43. Ad filtering expanded across Innertube XHR/fetch/JSON responses; SponsorBlock enabled by default for all supported categories with a reliable segment scheduler; Android TV remote focus and key handling improved. The APK is signed with the same certificate as the supplied build."
+            --title "VacuumTube Android TV 2.1.2-tv - settings layout fix, AdBlock and SponsorBlock" \
+            --notes "Build 60. Fixes the Android TV settings overlay layout regression. The zoom variable now has a valid default of 1 on the overlay root, while the container inherits it so large-screen media queries can override it. This prevents invalid zoom, width and height calculations on Android WebViews whose CSS viewport does not match the physical TV resolution, which caused the settings panel to shrink and text to overlap. Retains the original settings structure, Build 59 settings-button bridge, Build 57 direct page loading, AdBlock, all SponsorBlock categories and remote navigation. Includes a regression test for the zoom default and container sizing. Signed with the existing app certificate and verified against the existing package and signing certificate."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'

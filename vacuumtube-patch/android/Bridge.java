@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.view.Display;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
 
@@ -189,6 +191,77 @@ final class Bridge {
     @JavascriptInterface
     public String getDeviceName() {
         return Build.MODEL != null ? Build.MODEL : "Android TV";
+    }
+
+    /**
+     * Returns the active physical display mode and whether Android exposes a 4K mode.
+     */
+    @JavascriptInterface
+    public String getDisplayInfo() {
+        DisplayMetrics metrics = new DisplayMetrics();
+        int width = 0;
+        int height = 0;
+        int modeId = 0;
+        float refreshRate = 0f;
+        boolean supports4k = false;
+
+        try {
+            Display display = activity.getWindowManager().getDefaultDisplay();
+            if (Build.VERSION.SDK_INT >= 23) {
+                Display.Mode current = display.getMode();
+                width = Math.max(current.getPhysicalWidth(), current.getPhysicalHeight());
+                height = Math.min(current.getPhysicalWidth(), current.getPhysicalHeight());
+                modeId = current.getModeId();
+                refreshRate = current.getRefreshRate();
+
+                for (Display.Mode mode : display.getSupportedModes()) {
+                    int modeWidth = Math.max(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+                    int modeHeight = Math.min(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+                    if (modeWidth >= 3840 && modeHeight >= 2160) {
+                        supports4k = true;
+                        break;
+                    }
+                }
+            } else {
+                display.getRealMetrics(metrics);
+                width = Math.max(metrics.widthPixels, metrics.heightPixels);
+                height = Math.min(metrics.widthPixels, metrics.heightPixels);
+            }
+        } catch (RuntimeException error) {
+            activity.debugLog("could not read physical display mode", error);
+        }
+
+        JSONObject info = new JSONObject();
+        try {
+            info.put("width", width);
+            info.put("height", height);
+            info.put("modeId", modeId);
+            info.put("refreshRate", refreshRate);
+            info.put("supported4k", supports4k);
+            info.put("density", metrics.density);
+        } catch (JSONException ignored) {
+        }
+        return info.toString();
+    }
+
+    /** Request or release Android TV's preferred 4K display mode. */
+    @JavascriptInterface
+    public void set4kOutputMode(boolean enabled) {
+        activity.set4kOutputMode(enabled);
+    }
+
+    /**
+     * Checks portrait-video formats against Android's real decoder capabilities.
+     * The page calls this only for portrait MSE formats, so landscape playback is unchanged.
+     */
+    @JavascriptInterface
+    public boolean isVideoFormatSupported(String mime, int width, int height, double frameRate) {
+        return Devices.supportsVideoFormat(mime, width, height, frameRate);
+    }
+
+    @JavascriptInterface
+    public void openSettingsOverlay() {
+        activity.openSettingsOverlay();
     }
 
     @JavascriptInterface
