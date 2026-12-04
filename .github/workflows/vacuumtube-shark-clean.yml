@@ -206,9 +206,9 @@ jobs:
               }
 
               function starboardCodeFor(event) {
-                  var code = STARBOARD[event.key]
-                  if (code === undefined) code = STARBOARD_ANDROID_KEYCODES[event.keyCode || event.which]
-                  return code
+                  var mapped = STARBOARD[event.key]
+                  if (mapped === undefined) mapped = STARBOARD_ANDROID_KEYCODES[event.keyCode || event.which]
+                  return mapped
               }
 
               function isTextEntryFocused() {
