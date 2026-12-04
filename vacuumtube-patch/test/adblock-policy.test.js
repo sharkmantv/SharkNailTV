@@ -35,12 +35,31 @@ test('filters promoted renderer entries but preserves normal video cards', () =>
 })
 
 test('removes Shorts ads nested inside richItemRenderer', () => {
-    const response = {
-        entries: [
-            { richItemRenderer: { content: { reelItemRenderer: { navigationEndpoint: { reelWatchEndpoint: { adClientParams: { isAd: true } } } } } },
-            { richItemRenderer: { content: { reelItemRenderer: { navigationEndpoint: { reelWatchEndpoint: { videoId: 'normal' } } } } }
-        ]
+    const adEntry = {
+        richItemRenderer: {
+            content: {
+                reelItemRenderer: {
+                    navigationEndpoint: {
+                        reelWatchEndpoint: {
+                            adClientParams: { isAd: true }
+                        }
+                    }
+                }
+            }
+        }
     }
+    const normalEntry = {
+        richItemRenderer: {
+            content: {
+                reelItemRenderer: {
+                    navigationEndpoint: {
+                        reelWatchEndpoint: { videoId: 'normal' }
+                    }
+                }
+            }
+        }
+    }
+    const response = { entries: [adEntry, normalEntry] }
     stripAdsDeep(response)
     assert.equal(response.entries.length, 1)
     assert.equal(isAdItem(response.entries[0]), false)
