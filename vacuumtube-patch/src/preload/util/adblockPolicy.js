@@ -1,8 +1,11 @@
 const AD_CONTAINER_KEYS = new Set([
     'adPlacements', 'adSlots', 'playerAds', 'playerOverlayAds',
-    'adBreakHeartbeatParams', 'adLayoutLoggingData', 'inFeedAdLayoutRenderer',
-    'displayAdRenderer', 'adPlacementRenderer', 'adSlotRenderer',
-    'promotedVideoRenderer', 'promotedSparklesWebRenderer',
+    'adBreakHeartbeatParams', 'adLayoutLoggingData'
+])
+
+const AD_RENDERER_KEYS = new Set([
+    'inFeedAdLayoutRenderer', 'displayAdRenderer', 'adPlacementRenderer',
+    'adSlotRenderer', 'promotedVideoRenderer', 'promotedSparklesWebRenderer',
     'promotedSparklesTextSearchRenderer', 'promoShelfRenderer',
     'promotedItemRenderer', 'searchPyvRenderer', 'mastheadAdRenderer',
     'bannerAdRenderer', 'companionAdRenderer', 'instreamVideoAdRenderer',
@@ -11,9 +14,11 @@ const AD_CONTAINER_KEYS = new Set([
 
 function isAdItem(item) {
     if (!item || typeof item !== 'object') return false
-    for (const key of AD_CONTAINER_KEYS) {
+
+    for (const key of AD_RENDERER_KEYS) {
         if (Object.prototype.hasOwnProperty.call(item, key)) return true
     }
+
     if (item.adClientParams?.isAd) return true
     if (item.command?.reelWatchEndpoint?.adClientParams?.isAd) return true
     if (item.reelWatchEndpoint?.adClientParams?.isAd) return true
@@ -46,7 +51,7 @@ function stripAdsDeep(value, seen = new WeakSet()) {
 
     for (const key of Object.keys(value)) {
         const child = value[key]
-        if (AD_CONTAINER_KEYS.has(key) ||
+        if (AD_CONTAINER_KEYS.has(key) || AD_RENDERER_KEYS.has(key) ||
             (key === 'reelWatchEndpoint' && child?.adClientParams?.isAd) ||
             isAdItem(child)) {
             delete value[key]
