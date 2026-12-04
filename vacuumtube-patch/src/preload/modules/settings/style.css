@@ -16,6 +16,7 @@ styles the frame and the generic row types from render.js only
     --vt-warning-bg: #332b18;
     --vt-warning-line: #6f5a25;
     --vt-radius: 12px;
+    --vt-zoom: 1; /* valid base value on Android TV and small CSS viewports */
 
     position: fixed;
     inset: 0;
