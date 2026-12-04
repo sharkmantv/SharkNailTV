@@ -107,28 +107,28 @@ jobs:
 
           $gradlePath = Join-Path $android 'app\build.gradle.kts'
           $gradle = [IO.File]::ReadAllText($gradlePath)
-          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark11"'
-          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111011'
-          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.11"'
+          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark12"'
+          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111012'
+          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.12"'
           [IO.File]::WriteAllText($gradlePath, $gradle, [Text.UTF8Encoding]::new($false))
 
           $manifestPath = Join-Path $android 'app\src\main\AndroidManifest.xml'
           $manifest = [IO.File]::ReadAllText($manifestPath)
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111011"'
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.11"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111012"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.12"'
           [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
 
           # Keep the source namespace for generated R.java, while changing only the installed APK application ID.
           $buildScriptPath = Join-Path $android 'tools\build-apk.ps1'
           $buildScript = [IO.File]::ReadAllText($buildScriptPath)
           $oldLink = '-R $resZip --java $gen --auto-add-overlay `'
-          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark11 `'
+          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark12 `'
           $buildScript = Replace-ExactlyOnce $buildScript $oldLink $newLink
           [IO.File]::WriteAllText($buildScriptPath, $buildScript, [Text.UTF8Encoding]::new($false))
 
           $stringsPath = Join-Path $android 'app\src\main\res\values\strings.xml'
           $strings = [IO.File]::ReadAllText($stringsPath)
-          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube 11</string>'
+          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube 12</string>'
           [IO.File]::WriteAllText($stringsPath, $strings, [Text.UTF8Encoding]::new($false))
 
           # Keep the smoke-test fixture aligned with the actual native defaults.
@@ -202,12 +202,8 @@ jobs:
                   }
 
                   if (starboardCode == 32768) {
-                      // Diagnostic build: show exactly what Android receives and whether native
-                      // believes the settings overlay is open, then report the page-side route.
                       if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                          boolean overlayOpen = bridge.isSettingsOverlayOpen();
-                          bridge.toast("SHARK INPUT: key=" + event.getKeyCode() + " overlay=" + overlayOpen);
-                          bridge.postScript("(function(){var r=window.__vtAndroidSelect?window.__vtAndroidSelect():'MISSING';if(window.VacuumTube&&window.VacuumTube.toast)window.VacuumTube.toast('SHARK PAGE: '+r)})()");
+                          bridge.postScript("(function(){var r=document.getElementById('vt-settings-overlay-root');var open=!!r&&!r.classList.contains('vt-settings-hidden');if(open){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));document.dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));}else if(window.__vtStarboardKey){window.__vtStarboardKey(32768,'keydown');window.__vtStarboardKey(32768,'keyup');}})()");
                       }
                       return true;
                   }
@@ -258,6 +254,49 @@ jobs:
                   return merged;
           '@
           $configSource = Replace-ExactlyOnce $configSource $configMarker $configReplacement.TrimEnd()
+          [IO.File]::WriteAllText($configPath, $configSource, [Text.UTF8Encoding]::new($false))
+
+          # Enforce blockers on every native config read and write, not only at first load.
+          $configSource = [IO.File]::ReadAllText($configPath)
+          $getMarker = @'
+              public synchronized JSONObject get() {
+                  return values;
+              }
+          '@
+          $getReplacement = @'
+              private void enforceSharkBlockers() {
+                  try {
+                      values.put("adblock", true);
+                      values.put("sponsorblock", true);
+                      values.put("sponsorblock_skip_sponsor", true);
+                      values.put("sponsorblock_skip_selfpromo", true);
+                  } catch (JSONException ignored) {
+                  }
+              }
+
+              public synchronized JSONObject get() {
+                  enforceSharkBlockers();
+                  persist();
+                  return values;
+              }
+          '@
+          $configSource = Replace-ExactlyOnce $configSource $getMarker $getReplacement.TrimEnd()
+          $updateMarker = @'
+              public synchronized JSONObject update(JSONObject patch) {
+                  if (patch != null) merge(values, patch);
+                  persist();
+                  return values;
+              }
+          '@
+          $updateReplacement = @'
+              public synchronized JSONObject update(JSONObject patch) {
+                  if (patch != null) merge(values, patch);
+                  enforceSharkBlockers();
+                  persist();
+                  return values;
+              }
+          '@
+          $configSource = Replace-ExactlyOnce $configSource $updateMarker $updateReplacement.TrimEnd()
           [IO.File]::WriteAllText($configPath, $configSource, [Text.UTF8Encoding]::new($false))
 
           # Track settings overlay state natively so the Activity can route OK reliably.
@@ -606,7 +645,7 @@ jobs:
           $sponsor = $sponsor.Replace("            activeVideo = null;", "            detachVideo();")
           [IO.File]::WriteAllText($sponsorPath, $sponsor, [Text.UTF8Encoding]::new($false))
 
-          Write-Host 'SHARK V11: native VTConfig.load() forces adblock, SponsorBlock, sponsor and self-promo true after merging old saved config, then persists those values. Remote diagnostic toast retained.'
+          Write-Host 'SHARK V12: OK sends real Enter KeyboardEvents to visible settings overlay; native config get and update always enforce Ad Block and SponsorBlock true.'
           Write-Host 'SHARK defaults verified and config migration forces adblock ON plus SponsorBlock sponsor/self-promo ON; AV1 blocked only; VP9/WebM retained; hardware decode ON; super-resolution removed; Shorts visible.'
 
       - name: Bundle and smoke-test the fresh source
@@ -667,12 +706,12 @@ jobs:
           $apk = Join-Path $android 'dist\VacuumTube-Android.apk'
           $aapt2 = Join-Path $sdk 'build-tools\35.0.0\aapt2.exe'
           & $aapt2 dump badging $apk | Select-String -Pattern 'package:|application-label:|launchable-activity:'
-          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-shark11.apk') -Force
+          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-shark12.apk') -Force
 
           $info = @(
             'Product: SHARK VacuumTube Android TV',
-            'Version: 2.1.1-shark.11',
-            'Package: rocks.shy.vacuumtube.android.shark11',
+            'Version: 2.1.1-shark.12',
+            'Package: rocks.shy.vacuumtube.android.shark12',
             'Android port commit: 66621cd06b5ac6fcae9e84dd9a1d2c6f58fe3eb1',
             'Official VacuumTube v2.1.1 commit: 8f1ceab66da7cecf2077610ab2d2cb4d88224bf1',
             'Source and build outputs are recreated from pinned Git commits on every run.',
@@ -689,9 +728,9 @@ jobs:
       - name: Upload clean SHARK APK
         uses: actions/upload-artifact@v4
         with:
-          name: SHARK-VacuumTube-2.1.1-shark11
+          name: SHARK-VacuumTube-2.1.1-shark12
           path: |
-            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-shark11.apk
+            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-shark12.apk
             ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK_BUILD_INFO.txt
           if-no-files-found: error
           retention-days: 14
