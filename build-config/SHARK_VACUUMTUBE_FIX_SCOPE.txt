@@ -1,0 +1,1 @@
+This file marks the clean SHARK VacuumTube remote and SponsorBlock reliability rebuild. Source is fetched fresh from the pinned official and Android TV repositories on every workflow run; no APK or compiled output is reused.
