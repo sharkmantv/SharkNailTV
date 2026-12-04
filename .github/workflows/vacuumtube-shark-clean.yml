@@ -116,8 +116,15 @@ jobs:
           $manifest = [IO.File]::ReadAllText($manifestPath)
           $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111001"'
           $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.1"'
-          $manifest = Replace-ExactlyOnce $manifest 'package="rocks.shy.vacuumtube.android"' 'package="rocks.shy.vacuumtube.android.shark"'
           [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
+
+          # Keep the source namespace for generated R.java, while changing only the installed APK application ID.
+          $buildScriptPath = Join-Path $android 'tools\build-apk.ps1'
+          $buildScript = [IO.File]::ReadAllText($buildScriptPath)
+          $oldLink = "-R $resZip --java $gen --auto-add-overlay `"
+          $newLink = "-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark `"
+          $buildScript = Replace-ExactlyOnce $buildScript $oldLink $newLink
+          [IO.File]::WriteAllText($buildScriptPath, $buildScript, [Text.UTF8Encoding]::new($false))
 
           $stringsPath = Join-Path $android 'app\src\main\res\values\strings.xml'
           $strings = [IO.File]::ReadAllText($stringsPath)
