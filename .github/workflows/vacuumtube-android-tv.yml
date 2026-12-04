@@ -64,6 +64,7 @@ jobs:
           cp vacuumtube-patch/android/Devices.java upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/Devices.java
           cp vacuumtube-patch/android/MainActivity.java upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/MainActivity.java
           cp vacuumtube-patch/src/preload/modules/settings/input.js upstream/src/preload/modules/settings/input.js
+          cp vacuumtube-patch/src/preload/modules/settings/style.css upstream/src/preload/modules/settings/style.css
           cp vacuumtube-patch/src/preload/modules/controller-support.js upstream/src/preload/modules/controller-support.js
           cp vacuumtube-patch/src/preload/util/adblockPolicy.js upstream/src/preload/util/adblockPolicy.js
           cp vacuumtube-patch/src/preload/util/sponsorblockPolicy.js upstream/src/preload/util/sponsorblockPolicy.js
@@ -120,7 +121,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=57 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=58 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -134,7 +135,7 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='57' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='58' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
           unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false || c.gpu_upscaling !== false) process.exit(1);"
@@ -156,7 +157,7 @@ jobs:
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-Stable-Page-Load-Ad-SponsorBlock-build-57
+          name: VacuumTube-AndroidTV-TV-Settings-Layout-Ad-SponsorBlock-build-58
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -172,7 +173,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 57,
+            "versionCode": 58,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -182,6 +183,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - stable page load, AdBlock and SponsorBlock" \
-            --notes "Build 57. Retains the expanded AdBlock, all SponsorBlock categories and Android TV remote handling. Uses AndroidX WebView document-start injection on supported WebViews so YouTube's TV document loads directly instead of being synchronously fetched and rewritten by the app. Older WebViews retain the previous HTML-injection fallback. Main-frame HTTP errors now display a retry screen rather than leaving a blank page. Signed with the existing app certificate and verified against the existing package and signing certificate."
+            --title "VacuumTube Android TV 2.1.2-tv - TV settings layout, AdBlock and SponsorBlock" \
+            --notes "Build 58. Fixes the Android TV settings overlay sizing by allowing the TV zoom value on the root overlay to inherit into the settings container; previously the container hard-coded zoom to 1 and defeated the 1.5x/1.8x/2.8x TV scaling rules, making settings text cramped and difficult to navigate. Retains Build 57 direct page loading, expanded AdBlock, all SponsorBlock categories and remote navigation. Signed with the existing app certificate and verified against the existing package and signing certificate."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'
