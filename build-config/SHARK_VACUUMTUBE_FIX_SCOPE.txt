@@ -1,1 +1,1 @@
-Clean SHARK VacuumTube 2.1.1-shark.2 rebuild. Native Android TV remote dispatch and SponsorBlock API/playback fixes are applied from fresh pinned sources. No previous APK or build output is reused.
+SHARK VacuumTube 2.1.1-shark.2 clean rebuild. Fixes: native Android TV remote D-pad/select dispatch; SponsorBlock k-anonymous API lookup, player reattachment, and segment-boundary skipping. Build workspace is fresh; no old APKs or compiled outputs are reused.
