@@ -147,10 +147,20 @@ jobs:
           $test = Replace-ExactlyOnce $test $defaultNeedle $defaultReplacement
           $remoteNeedle = "window.__vtEnter()" + [string][char]10 + "check('__vtEnter emits Starboard select (32768)', starboardSeen.includes('keydown:32768'), starboardSeen.join(' '))"
           $remoteAddition = @'
-          const beforeRemoteSelect = bridge.__config.adblock
+          const remoteRoot = document.getElementById('vt-settings-overlay-root')
+          const candidateRemoteRow = remoteRoot && Array.from(remoteRoot.querySelectorAll('.vt-row.vt-focusable')).find((node) => node.querySelector('.vt-toggle'))
+          if (candidateRemoteRow) {
+              candidateRemoteRow.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }))
+              await new Promise((resolve) => setTimeout(resolve, 300))
+          }
+          const focusedRemoteRow = remoteRoot && remoteRoot.querySelector('.vt-row.vt-focused')
+          let remoteClickReceived = false
+          if (focusedRemoteRow) focusedRemoteRow.addEventListener('click', () => { remoteClickReceived = true }, { once: true })
+          const beforeRemoteWrites = bridge.__calls.filter((call) => call.channel === 'set-config').length
           const remoteSelectResult = window.__vtRemoteSelect()
           await new Promise((resolve) => setTimeout(resolve, 300))
-          check('remote OK activates the focused settings row', remoteSelectResult === 'settings' && bridge.__config.adblock !== beforeRemoteSelect, remoteSelectResult + ' / adblock=' + bridge.__config.adblock)
+          const afterRemoteWrites = bridge.__calls.filter((call) => call.channel === 'set-config').length
+          check('remote OK activates the focused settings row', remoteSelectResult === 'settings' && remoteClickReceived && afterRemoteWrites > beforeRemoteWrites, remoteSelectResult + ' / click=' + remoteClickReceived + ' / writes=' + beforeRemoteWrites + '->' + afterRemoteWrites)
           '@
           $remoteAddition = $remoteAddition.Replace([string][char]13 + [string][char]10, [string][char]10)
           $test = Replace-ExactlyOnce $test $remoteNeedle ($remoteNeedle + [string][char]10 + $remoteAddition.TrimEnd())
