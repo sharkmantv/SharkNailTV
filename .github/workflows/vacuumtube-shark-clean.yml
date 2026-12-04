@@ -107,28 +107,28 @@ jobs:
 
           $gradlePath = Join-Path $android 'app\build.gradle.kts'
           $gradle = [IO.File]::ReadAllText($gradlePath)
-          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark9"'
-          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111009'
-          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.9"'
+          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark10"'
+          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111010'
+          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.10"'
           [IO.File]::WriteAllText($gradlePath, $gradle, [Text.UTF8Encoding]::new($false))
 
           $manifestPath = Join-Path $android 'app\src\main\AndroidManifest.xml'
           $manifest = [IO.File]::ReadAllText($manifestPath)
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111009"'
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.9"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111010"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.10"'
           [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
 
           # Keep the source namespace for generated R.java, while changing only the installed APK application ID.
           $buildScriptPath = Join-Path $android 'tools\build-apk.ps1'
           $buildScript = [IO.File]::ReadAllText($buildScriptPath)
           $oldLink = '-R $resZip --java $gen --auto-add-overlay `'
-          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark9 `'
+          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark10 `'
           $buildScript = Replace-ExactlyOnce $buildScript $oldLink $newLink
           [IO.File]::WriteAllText($buildScriptPath, $buildScript, [Text.UTF8Encoding]::new($false))
 
           $stringsPath = Join-Path $android 'app\src\main\res\values\strings.xml'
           $strings = [IO.File]::ReadAllText($stringsPath)
-          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube 9</string>'
+          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube 10</string>'
           [IO.File]::WriteAllText($stringsPath, $strings, [Text.UTF8Encoding]::new($false))
 
           # Keep the smoke-test fixture aligned with the actual native defaults.
@@ -202,11 +202,12 @@ jobs:
                   }
 
                   if (starboardCode == 32768) {
-                      // Route every select through one page-side handler. It activates the focused
-                      // VacuumTube setting when the overlay is visible, otherwise Leanback receives
-                      // the equivalent Starboard select event.
+                      // Diagnostic build: show exactly what Android receives and whether native
+                      // believes the settings overlay is open, then report the page-side route.
                       if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                          bridge.postScript("window.__vtAndroidSelect && window.__vtAndroidSelect()");
+                          boolean overlayOpen = bridge.isSettingsOverlayOpen();
+                          bridge.toast("SHARK INPUT: key=" + event.getKeyCode() + " overlay=" + overlayOpen);
+                          bridge.postScript("(function(){var r=window.__vtAndroidSelect?window.__vtAndroidSelect():'MISSING';if(window.VacuumTube&&window.VacuumTube.toast)window.VacuumTube.toast('SHARK PAGE: '+r)})()");
                       }
                       return true;
                   }
@@ -585,7 +586,7 @@ jobs:
           $sponsor = $sponsor.Replace("            activeVideo = null;", "            detachVideo();")
           [IO.File]::WriteAllText($sponsorPath, $sponsor, [Text.UTF8Encoding]::new($false))
 
-          Write-Host 'SHARK fixes applied: native OK always calls one page-side select handler; visible settings invokes actions.activate(); outside settings emits Leanback Starboard select; SponsorBlock and adblock migration retained.'
+          Write-Host 'SHARK diagnostic build: native OK shows Android keycode and overlay state; page handler reports settings/YouTube/missing route via toast. No further speculative input patch.'
           Write-Host 'SHARK defaults verified and config migration forces adblock ON plus SponsorBlock sponsor/self-promo ON; AV1 blocked only; VP9/WebM retained; hardware decode ON; super-resolution removed; Shorts visible.'
 
       - name: Bundle and smoke-test the fresh source
@@ -646,12 +647,12 @@ jobs:
           $apk = Join-Path $android 'dist\VacuumTube-Android.apk'
           $aapt2 = Join-Path $sdk 'build-tools\35.0.0\aapt2.exe'
           & $aapt2 dump badging $apk | Select-String -Pattern 'package:|application-label:|launchable-activity:'
-          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-shark9.apk') -Force
+          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-shark10.apk') -Force
 
           $info = @(
             'Product: SHARK VacuumTube Android TV',
-            'Version: 2.1.1-shark.9',
-            'Package: rocks.shy.vacuumtube.android.shark9',
+            'Version: 2.1.1-shark.10',
+            'Package: rocks.shy.vacuumtube.android.shark10',
             'Android port commit: 66621cd06b5ac6fcae9e84dd9a1d2c6f58fe3eb1',
             'Official VacuumTube v2.1.1 commit: 8f1ceab66da7cecf2077610ab2d2cb4d88224bf1',
             'Source and build outputs are recreated from pinned Git commits on every run.',
@@ -668,9 +669,9 @@ jobs:
       - name: Upload clean SHARK APK
         uses: actions/upload-artifact@v4
         with:
-          name: SHARK-VacuumTube-2.1.1-shark9
+          name: SHARK-VacuumTube-2.1.1-shark10
           path: |
-            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-shark9.apk
+            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-shark10.apk
             ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK_BUILD_INFO.txt
           if-no-files-found: error
           retention-days: 14
