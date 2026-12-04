@@ -301,13 +301,21 @@ jobs:
                   var root = document.getElementById('vt-settings-overlay-root')
                   if (root && !root.classList.contains('vt-settings-hidden')) {
                       var focused = root.querySelector('.vt-focused')
+                      if (focused && typeof focused.vtActivate === 'function') {
+                          try {
+                              focused.vtActivate()
+                              return 'settings'
+                          } catch (err) {
+                              console.error('[SHARK remote] direct row activation failed', err)
+                          }
+                      }
                       if (focused) {
                           focused.dispatchEvent(new MouseEvent('click', {
                               bubbles: true,
                               cancelable: true,
                               view: window
                           }))
-                          return 'settings'
+                          return 'settings-click-fallback'
                       }
                   }
 
