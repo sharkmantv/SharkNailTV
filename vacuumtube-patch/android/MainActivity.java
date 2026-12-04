@@ -301,9 +301,9 @@ public class MainActivity extends Activity {
                 webView.evaluateJavascript(
                         "(function(){if(typeof window.vtOpenSettingsOverlay==='function'){window.vtOpenSettingsOverlay();return 'opened';}return 'pending';})()",
                         value -> {
-                            if (!"\\\"opened\\\"".equals(value) && attempts++ < 40) {
+                            if (!"\"opened\"".equals(value) && attempts++ < 40) {
                                 handler.postDelayed(this, 100);
-                            } else if (!"\\\"opened\\\"".equals(value)) {
+                            } else if (!"\"opened\"".equals(value)) {
                                 debugLog("VacuumTube settings overlay did not register after retry");
                             }
                         });
