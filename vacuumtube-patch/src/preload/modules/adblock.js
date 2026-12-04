@@ -1,45 +1,53 @@
-// Built-in ad blocker. Covers Innertube XHR, fetch JSON and direct JSON.parse paths.
+// Built-in ad blocker. Filter YouTube Innertube XHR, fetch and parsed JSON responses.
 const jsonMod = require('../util/jsonModifiers')
 const xhrModifiers = require('../util/xhrModifiers')
 const configManager = require('../config')
 const { stripAdsDeep } = require('../util/adblockPolicy')
 const config = configManager.get()
 
+function endpointPath(url) {
+    const raw = String(url || '')
+    try {
+        return new URL(raw, window.location.href).pathname
+    } catch (_) {
+        return raw.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0]
+    }
+}
+
 function isInnertubeUrl(url) {
-    return typeof url === 'string' && url.indexOf('/youtubei/v1/') !== -1
+    return endpointPath(url).includes('/youtubei/v1/')
 }
 
 function cleanBrowseAndSearch(json, url) {
-    if (url.startsWith('/youtubei/v1/browse')) {
+    const path = endpointPath(url)
+    if (path.startsWith('/youtubei/v1/browse')) {
         const homeFeed = json.contents?.tvBrowseRenderer?.content?.tvSurfaceContentRenderer?.content?.sectionListRenderer
-        if (homeFeed?.contents) {
-            homeFeed.contents = homeFeed.contents.filter((row) =>
-                !row.adSlotRenderer &&
-                !row.promoShelfRenderer &&
-                !row.shelfRenderer?.tvhtml5Metadata?.hideLogo
-            )
+        if (!homeFeed?.contents) return
 
-            for (const feed of homeFeed.contents) {
-                const horizontal = feed?.shelfRenderer?.content?.horizontalListRenderer
-                if (horizontal?.items) horizontal.items = horizontal.items.filter((item) => !item.adSlotRenderer)
-            }
+        homeFeed.contents = homeFeed.contents.filter((row) =>
+            !row.adSlotRenderer &&
+            !row.promoShelfRenderer &&
+            !row.shelfRenderer?.tvhtml5Metadata?.hideLogo
+        )
+        for (const feed of homeFeed.contents) {
+            const horizontal = feed?.shelfRenderer?.content?.horizontalListRenderer
+            if (horizontal?.items) horizontal.items = horizontal.items.filter((item) => !item.adSlotRenderer)
         }
-    } else if (url.startsWith('/youtubei/v1/search')) {
+    } else if (path.startsWith('/youtubei/v1/search')) {
         const searchFeed = json.contents?.sectionListRenderer
-        if (searchFeed?.contents) {
-            searchFeed.contents = searchFeed.contents.filter((row) => !row.adSlotRenderer && !row.promoShelfRenderer)
-            for (const feed of searchFeed.contents) {
-                const horizontal = feed?.shelfRenderer?.content?.horizontalListRenderer
-                if (horizontal?.items) horizontal.items = horizontal.items.filter((item) => !item.adSlotRenderer)
-            }
+        if (!searchFeed?.contents) return
+
+        searchFeed.contents = searchFeed.contents.filter((row) => !row.adSlotRenderer && !row.promoShelfRenderer)
+        for (const feed of searchFeed.contents) {
+            const horizontal = feed?.shelfRenderer?.content?.horizontalListRenderer
+            if (horizontal?.items) horizontal.items = horizontal.items.filter((item) => !item.adSlotRenderer)
         }
     }
 }
 
 module.exports = () => {
     xhrModifiers.addResponseModifier((url, text) => {
-        if (!config.adblock || !isInnertubeUrl(url)) return;
-
+        if (!config.adblock || !isInnertubeUrl(url) || typeof text !== 'string') return
         let json
         try {
             json = JSON.parse(text)
@@ -47,27 +55,20 @@ module.exports = () => {
             return
         }
         if (!json || typeof json !== 'object') return
-
         stripAdsDeep(json)
         cleanBrowseAndSearch(json, url)
         return JSON.stringify(json)
     })
 
+    // Covers JSON.parse paths, including response.text() followed by JSON.parse().
     jsonMod.addModifier((json) => {
-        if (!config.adblock || !json || typeof json !== 'object') return json
-
-        const likelyInnertubeResponse =
-            'adPlacements' in json || 'adSlots' in json || 'playerAds' in json ||
-            'playerOverlayAds' in json || 'contents' in json || 'entries' in json ||
-            'onResponseReceivedEndpoints' in json
-
-        if (likelyInnertubeResponse) stripAdsDeep(json)
+        if (config.adblock && json && typeof json === 'object') stripAdsDeep(json)
         return json
     })
 
-    // fetch().json() bypasses XMLHttpRequest and JSON.parse in some WebView builds.
-    // Patch only JSON responses, preserving the original Response object and metadata.
-    if (typeof Response !== 'undefined' && Response.prototype?.json && !Response.prototype.__vacuumTubeAdblockPatched) {
+    // Covers fetch().json(), which does not necessarily pass through the patched JSON.parse.
+    if (typeof Response !== 'undefined' && Response.prototype?.json &&
+        !Response.prototype.__vacuumTubeAdblockPatched) {
         const nativeJson = Response.prototype.json
         Object.defineProperty(Response.prototype, '__vacuumTubeAdblockPatched', { value: true })
         Response.prototype.json = function () {
@@ -78,3 +79,6 @@ module.exports = () => {
         }
     }
 }
+
+module.exports.endpointPath = endpointPath
+module.exports.isInnertubeUrl = isInnertubeUrl

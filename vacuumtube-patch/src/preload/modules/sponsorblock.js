@@ -8,7 +8,8 @@ const {
     isEnabled,
     normalizeSegments,
     getNextEnabledSegment,
-    getSegmentKey
+    getSegmentKey,
+    getVideoIdFromPageUrl
 } = require('../util/sponsorblockPolicy')
 const config = configManager.get()
 
@@ -35,6 +36,7 @@ async function getSegments(videoId) {
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`)
 
     const data = await response.json()
+    if (!Array.isArray(data)) return []
     return normalizeSegments(data.map(({ segment, category }) => ({
         startTime: segment?.[0],
         endTime: segment?.[1],
@@ -290,7 +292,7 @@ module.exports = async () => {
             return
         }
 
-        const nextVideoId = pageUrl.pathname === '/watch' ? pageUrl.searchParams.get('v') : ''
+        const nextVideoId = getVideoIdFromPageUrl(pageUrl)
         if (nextVideoId === activeVideoId) {
             if (nextVideoId && config.sponsorblock && !activeVideo) attachToVideo(nextVideoId)
             return
@@ -318,6 +320,11 @@ module.exports = async () => {
     ipcRenderer.on('config-update', onConfigUpdate)
 
     setInterval(() => {
+        // YouTube TV can replace the video element without changing the video ID.
+        if (activeVideoId && config.sponsorblock && sponsorBlockSegments.length > 0) {
+            const currentVideo = document.querySelector('video')
+            if (currentVideo && currentVideo !== activeVideo) attachToVideo(activeVideoId)
+        }
         if (sponsorBlockSegments.length === 0) return
         const found = getChapters(getDuration())
         if (!found || JSON.stringify(found) === JSON.stringify(chapters)) return
