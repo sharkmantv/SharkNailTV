@@ -107,28 +107,28 @@ jobs:
 
           $gradlePath = Join-Path $android 'app\build.gradle.kts'
           $gradle = [IO.File]::ReadAllText($gradlePath)
-          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark"'
-          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111001'
-          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.1"'
+          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark2"'
+          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111002'
+          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.2"'
           [IO.File]::WriteAllText($gradlePath, $gradle, [Text.UTF8Encoding]::new($false))
 
           $manifestPath = Join-Path $android 'app\src\main\AndroidManifest.xml'
           $manifest = [IO.File]::ReadAllText($manifestPath)
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111001"'
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.1"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111002"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.2"'
           [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
 
           # Keep the source namespace for generated R.java, while changing only the installed APK application ID.
           $buildScriptPath = Join-Path $android 'tools\build-apk.ps1'
           $buildScript = [IO.File]::ReadAllText($buildScriptPath)
           $oldLink = '-R $resZip --java $gen --auto-add-overlay `'
-          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark `'
+          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark2 `'
           $buildScript = Replace-ExactlyOnce $buildScript $oldLink $newLink
           [IO.File]::WriteAllText($buildScriptPath, $buildScript, [Text.UTF8Encoding]::new($false))
 
           $stringsPath = Join-Path $android 'app\src\main\res\values\strings.xml'
           $strings = [IO.File]::ReadAllText($stringsPath)
-          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube</string>'
+          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube 2</string>'
           [IO.File]::WriteAllText($stringsPath, $strings, [Text.UTF8Encoding]::new($false))
 
           # Keep the smoke-test fixture aligned with the actual native defaults.
@@ -224,7 +224,7 @@ jobs:
           # SponsorBlock: use its documented k-anonymous hash-prefix endpoint, validate the response,
           # reattach to replacement video nodes, and skip on playback crossing the start of a marked segment.
           $sponsorPath = Join-Path $android 'vendor\vacuumtube-preload\src\preload\modules\sponsorblock.js'
-          $sponsor = [IO.File]::ReadAllText($sponsorPath)
+          $sponsor = ([IO.File]::ReadAllText($sponsorPath)).Replace([string][char]13 + [string][char]10, [string][char]10)
           $fetchPattern = '(?s)async function getSegments\(videoId, categories\) \{.*?\r?\n\}\r?\n\r?\n//gradients for the segments'
           $fetchReplacement = @'
           function normaliseSegments(data) {
@@ -451,12 +451,12 @@ jobs:
           $apk = Join-Path $android 'dist\VacuumTube-Android.apk'
           $aapt2 = Join-Path $sdk 'build-tools\35.0.0\aapt2.exe'
           & $aapt2 dump badging $apk | Select-String -Pattern 'package:|application-label:|launchable-activity:'
-          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-clean.apk') -Force
+          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-shark2.apk') -Force
 
           $info = @(
             'Product: SHARK VacuumTube Android TV',
-            'Version: 2.1.1-shark.1',
-            'Package: rocks.shy.vacuumtube.android.shark',
+            'Version: 2.1.1-shark.2',
+            'Package: rocks.shy.vacuumtube.android.shark2',
             'Android port commit: 66621cd06b5ac6fcae9e84dd9a1d2c6f58fe3eb1',
             'Official VacuumTube v2.1.1 commit: 8f1ceab66da7cecf2077610ab2d2cb4d88224bf1',
             'Source and build outputs are recreated from pinned Git commits on every run.',
@@ -473,7 +473,7 @@ jobs:
       - name: Upload clean SHARK APK
         uses: actions/upload-artifact@v4
         with:
-          name: SHARK-VacuumTube-2.1.1-clean
+          name: SHARK-VacuumTube-2.1.1-shark2
           path: |
             ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-clean.apk
             ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK_BUILD_INFO.txt
