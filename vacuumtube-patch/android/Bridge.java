@@ -260,6 +260,11 @@ final class Bridge {
     }
 
     @JavascriptInterface
+    public void openSettingsOverlay() {
+        activity.openSettingsOverlay();
+    }
+
+    @JavascriptInterface
     public void reload() {
         activity.runOnUiThread(activity::reloadTv);
     }

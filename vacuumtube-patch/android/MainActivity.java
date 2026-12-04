@@ -285,6 +285,32 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Opens the VacuumTube overlay from YouTube's native settings action.
+     * The TV settings command can arrive before the async preload module finishes
+     * registering its global function, so retry briefly instead of silently doing nothing.
+     */
+    void openSettingsOverlay() {
+        runOnUiThread(new Runnable() {
+            private int attempts = 0;
+
+            @Override
+            public void run() {
+                if (webView == null || isFinishing()) return;
+                webView.requestFocus();
+                webView.evaluateJavascript(
+                        "(function(){if(typeof window.vtOpenSettingsOverlay==='function'){window.vtOpenSettingsOverlay();return 'opened';}return 'pending';})()",
+                        value -> {
+                            if (!"\\\"opened\\\"".equals(value) && attempts++ < 40) {
+                                handler.postDelayed(this, 100);
+                            } else if (!"\\\"opened\\\"".equals(value)) {
+                                debugLog("VacuumTube settings overlay did not register after retry");
+                            }
+                        });
+            }
+        });
+    }
+
     void reloadTv() {
         String url = webView.getUrl();
         if (url != null && url.startsWith(TV_URL)) webView.reload();
