@@ -1,6 +1,11 @@
 name: VacuumTube Android TV ads and navigation fix
 
 on:
+  push:
+    branches: [vacuumtube-sony-bravia-nav-fix]
+    paths:
+      - 'vacuumtube-patch/**'
+      - '.github/workflows/vacuumtube-android-tv.yml'
   pull_request:
     branches: [main]
     paths:
@@ -16,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'vacuumtube-sony-bravia-nav-fix' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'vacuumtube-sony-bravia-nav-fix' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref_name == 'vacuumtube-sony-bravia-nav-fix')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
