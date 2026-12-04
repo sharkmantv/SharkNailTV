@@ -242,20 +242,11 @@ jobs:
           $main = Replace-ExactlyOnce $main $upgradeNeedle $upgradeReplacement.TrimEnd()
           [IO.File]::WriteAllText($mainPath, $main, [Text.UTF8Encoding]::new($false))
 
-          # Track settings overlay state natively so the Activity can route OK without guessing.
+          # Track settings overlay state natively so the Activity can route OK reliably.
           $bridgePath = Join-Path $android 'app\src\main\java\rocks\shy\vacuumtube\android\VTBridge.java'
           $bridgeSource = [IO.File]::ReadAllText($bridgePath)
-          $bridgeSource = Replace-ExactlyOnce $bridgeSource '    private WebView webView;' ('    private WebView webView;' + [string][char]10 + '    private volatile boolean settingsOverlayOpen;')
-          $bridgeNeedle = @'
-              void attachWebView(WebView webView) {
-                  this.webView = webView;
-              }
-          '@
-          $bridgeReplacement = @'
-              void attachWebView(WebView webView) {
-                  this.webView = webView;
-              }
-
+          $bridgeMarker = '    void attachWebView(WebView webView) {'
+          $bridgeInsert = @'
               @JavascriptInterface
               public void setSettingsOverlayOpen(boolean open) {
                   settingsOverlayOpen = open;
@@ -264,29 +255,26 @@ jobs:
               boolean isSettingsOverlayOpen() {
                   return settingsOverlayOpen;
               }
+
+              void attachWebView(WebView webView) {
           '@
-          $bridgeSource = Replace-ExactlyOnce $bridgeSource $bridgeNeedle $bridgeReplacement.TrimEnd()
+          $bridgeSource = Replace-ExactlyOnce $bridgeSource $bridgeMarker $bridgeInsert.TrimEnd()
+          $bridgeSource = Replace-ExactlyOnce $bridgeSource '    private WebView webView;' ('    private WebView webView;' + [string][char]10 + '    private volatile boolean settingsOverlayOpen;')
           [IO.File]::WriteAllText($bridgePath, $bridgeSource, [Text.UTF8Encoding]::new($false))
 
           # Add an explicit native-state setter to the Electron compatibility shim.
           $electronPath = Join-Path $android 'tools\shims\electron.js'
           $electron = [IO.File]::ReadAllText($electronPath)
-          $electronNeedle = @'
-              sendSync(channel, payload) {
-                  return __VT__.nativeSync(channel, payload)
-              },
-          '@
-          $electronReplacement = @'
-              sendSync(channel, payload) {
-                  return __VT__.nativeSync(channel, payload)
-              },
+          $electronMarker = '    sendSync(channel, payload) {'
+          $electronInsert = @'
               setSettingsOverlayOpen(open) {
                   if (VT && typeof VT.setSettingsOverlayOpen === 'function') {
                       VT.setSettingsOverlayOpen(!!open)
                   }
               },
+              sendSync(channel, payload) {
           '@
-          $electron = Replace-ExactlyOnce $electron $electronNeedle $electronReplacement.TrimEnd()
+          $electron = Replace-ExactlyOnce $electron $electronMarker $electronInsert.TrimEnd()
           [IO.File]::WriteAllText($electronPath, $electron, [Text.UTF8Encoding]::new($false))
 
           # Publish the real settings activation closure and mirror overlay open/close state to native.
@@ -294,8 +282,8 @@ jobs:
           $settings = [IO.File]::ReadAllText($settingsPath)
           $settings = Replace-ExactlyOnce $settings '    state.open = true;' ('    state.open = true;' + [string][char]10 + '    ipcRenderer.setSettingsOverlayOpen(true);')
           $settings = Replace-ExactlyOnce $settings '    state.open = false;' ('    state.open = false;' + [string][char]10 + '    ipcRenderer.setSettingsOverlayOpen(false);')
-          $settingsNeedle = '    window.vtToggleSettingsOverlay = toggle;'
-          $settingsReplacement = @'
+          $settingsMarker = '    window.vtToggleSettingsOverlay = toggle;'
+          $settingsInsert = @'
               window.vtToggleSettingsOverlay = toggle;
               window.__vtAndroidSettingsSelect = function () {
                   if (!state.open) return false;
@@ -303,7 +291,7 @@ jobs:
                   return true;
               };
           '@
-          $settings = Replace-ExactlyOnce $settings $settingsNeedle $settingsReplacement.TrimEnd()
+          $settings = Replace-ExactlyOnce $settings $settingsMarker $settingsInsert.TrimEnd()
           [IO.File]::WriteAllText($settingsPath, $settings, [Text.UTF8Encoding]::new($false))
 
           # Add keyCode fallbacks for Android TV remotes whose WebView KeyboardEvent.key is "Unidentified".
