@@ -31,11 +31,15 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -83,6 +87,7 @@ public class MainActivity extends Activity {
     private byte[] bundle;
     private Updater updater;
     private Bridge bridge;
+    private boolean documentStartInjection;
 
     /** Logging is off unless "Debug Info" is switched on in the settings (real crashes are still logged with Log.e). */
     void debugLog(String message) {
@@ -160,6 +165,7 @@ public class MainActivity extends Activity {
         webView.setFocusableInTouchMode(true);
         webView.requestFocus();
 
+        installDocumentStartScript();
         webView.loadUrl(TV_URL);
     }
 
@@ -247,6 +253,36 @@ public class MainActivity extends Activity {
 
         if (Looper.myLooper() == Looper.getMainLooper()) changeMode.run();
         else runOnUiThread(changeMode);
+    }
+
+    /**
+     * Prefer WebView's native document-start injection. This lets WebView fetch and render
+     * YouTube's TV document directly instead of synchronously fetching and rewriting its HTML.
+     * Older WebViews keep the existing HTML-injection path as a compatibility fallback.
+     */
+    private void installDocumentStartScript() {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT, webView)) {
+                debugLog("document-start scripts unavailable; using HTML injection fallback");
+                return;
+            }
+
+            byte[] data = bundle();
+            if (data == null) {
+                debugLog("preload bundle missing; keeping HTML injection fallback");
+                return;
+            }
+
+            String source = new String(data, java.nio.charset.Charset.forName("UTF-8"));
+            String guarded = "(function(){if(window.top!==window.self)return;\n" + source + "\n})();";
+            WebViewCompat.addDocumentStartJavaScript(
+                    webView, guarded, Collections.singleton("https://www.youtube.com"));
+            documentStartInjection = true;
+            debugLog("native document-start preload installed; YouTube page loads directly");
+        } catch (RuntimeException error) {
+            documentStartInjection = false;
+            debugLog("native document-start injection failed; using HTML injection fallback", error);
+        }
     }
 
     void reloadTv() {
@@ -570,7 +606,7 @@ public class MainActivity extends Activity {
                 String path = uri.getPath();
                 if (BUNDLE_PATH.equals(path)) return bundleResponse();
 
-                if (request.isForMainFrame() && "/tv".equals(path) && "GET".equals(request.getMethod())) {
+                if (!documentStartInjection && request.isForMainFrame() && "/tv".equals(path) && "GET".equals(request.getMethod())) {
                     return patchedDocument(uri.toString(), request.getRequestHeaders());
                 }
             }
@@ -591,6 +627,16 @@ public class MainActivity extends Activity {
 
         private boolean allowNavigation(Uri uri) {
             return "https".equals(uri.getScheme()) && isGoogleHost(uri.getHost()); // true = let the webview load it
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+            if (request.isForMainFrame() && request.getUrl() != null
+                    && request.getUrl().toString().startsWith(TV_URL)
+                    && errorResponse.getStatusCode() >= 400) {
+                showOffline("YouTube returned HTTP " + errorResponse.getStatusCode()
+                        + " " + errorResponse.getReasonPhrase());
+            }
         }
 
         @Override

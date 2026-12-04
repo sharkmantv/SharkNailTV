@@ -55,6 +55,7 @@ jobs:
           set -euo pipefail
           cp vacuumtube-patch/src/config.js upstream/src/config.js
           cp vacuumtube-patch/android/Bridge.java upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/Bridge.java
+          cp vacuumtube-patch/android/app/build.gradle upstream/android/app/build.gradle
           cp vacuumtube-patch/android/Devices.java upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/Devices.java
           cp vacuumtube-patch/android/MainActivity.java upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/MainActivity.java
           cp vacuumtube-patch/src/preload/modules/settings/input.js upstream/src/preload/modules/settings/input.js
@@ -91,6 +92,8 @@ jobs:
           node --check vacuumtube-patch/tools/patch-super-resolution-setting.js
           node --check upstream/src/preload/util/shortsCodecPolicy.js
           node --check upstream/src/preload/modules/sponsorblock.js
+          grep -q "androidx.webkit:webkit:1.11.0" upstream/android/app/build.gradle
+          grep -q "DOCUMENT_START_SCRIPT" upstream/android/app/src/main/java/io/github/cheapearth9/vacuumtube/MainActivity.java
 
       - name: Test ad filtering, SponsorBlock, Shorts decoder and 2160p AI upscaling policies
         working-directory: upstream
@@ -112,7 +115,7 @@ jobs:
 
       - name: Build signed Android TV APK
         working-directory: upstream
-        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=56 -PupdateRepo=sharkmantv/SharkNailTV
+        run: gradle --no-daemon -p android :app:assembleRelease -PbuildNumber=57 -PupdateRepo=sharkmantv/SharkNailTV
 
       - name: Verify package, upgrade version and original signing certificate
         working-directory: upstream
@@ -126,7 +129,7 @@ jobs:
           CERT="$("$TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$CERT" = "4e25fedef5660b8d9a12278a65dbef7e90fb6b44fb19ebb4f5b3af7da77343b3"
           BADGING="$("$TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='56' versionName='2.1.2-tv'"
+          echo "$BADGING" | grep -F "package: name='io.github.cheapearth9.vacuumtube' versionCode='57' versionName='2.1.2-tv'"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           unzip -tq "$APK"
           unzip -p "$APK" assets/config-defaults.json | node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync(0,'utf8')); const keys=['sponsorblock_skip_sponsor','sponsorblock_skip_selfpromo','sponsorblock_skip_interaction','sponsorblock_skip_intro','sponsorblock_skip_outro','sponsorblock_skip_preview','sponsorblock_skip_hook','sponsorblock_skip_filler']; if(!c.adblock || !c.sponsorblock || keys.some(k=>!c[k]) || c.allow_2160p_ai !== false || c.gpu_upscaling !== false) process.exit(1);"
@@ -148,7 +151,7 @@ jobs:
       - name: Upload the verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: VacuumTube-AndroidTV-Native-Remote-Dispatch-Full-4K-build-56
+          name: VacuumTube-AndroidTV-Stable-Page-Load-Ad-SponsorBlock-build-57
           path: |
             VacuumTube-AndroidTV.apk
             VacuumTube-AndroidTV.apk.sha256
@@ -164,7 +167,7 @@ jobs:
           set -euo pipefail
           cat > update.json <<JSON
           {
-            "versionCode": 56,
+            "versionCode": 57,
             "versionName": "2.1.2-tv",
             "apk": "https://github.com/${GH_REPO}/releases/download/android-latest/VacuumTube-AndroidTV.apk"
           }
@@ -174,6 +177,6 @@ jobs:
             --repo "$GH_REPO" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VacuumTube Android TV 2.1.2-tv - native single-dispatch remote fix and full 4K" \
-            --notes "Build 56. Fixes erratic and double-step remote navigation by removing the delayed synthetic DOM key fallback and acknowledgement queue. A fallback could replay a physical key after the native event had already moved focus, causing double moves and stale out-of-order navigation. DPAD events now follow Android's normal Activity/Window dispatch path exactly once after the WebView is refocused. Retains full 3840x2160 landscape GPU target and 2160x3840 portrait target as an opt-in feature, with GPU upscaling OFF by default, plus ad blocking, SponsorBlock and Shorts changes. Signed with the existing app certificate for an in-place upgrade. Physical Sony TV remote testing is still required."
+            --title "VacuumTube Android TV 2.1.2-tv - stable page load, AdBlock and SponsorBlock" \
+            --notes "Build 57. Retains the expanded AdBlock, all SponsorBlock categories and Android TV remote handling. Uses AndroidX WebView document-start injection on supported WebViews so YouTube's TV document loads directly instead of being synchronously fetched and rewritten by the app. Older WebViews retain the previous HTML-injection fallback. Main-frame HTTP errors now display a retry screen rather than leaving a blank page. Signed with the existing app certificate and verified against the existing package and signing certificate."
           gh release view android-latest --repo "$GH_REPO" --json assets | jq -e 'any(.assets[]; .name=="VacuumTube-AndroidTV.apk") and any(.assets[]; .name=="update.json")'
