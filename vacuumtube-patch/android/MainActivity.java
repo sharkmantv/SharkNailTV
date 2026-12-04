@@ -262,7 +262,7 @@ public class MainActivity extends Activity {
      */
     private void installDocumentStartScript() {
         try {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT, webView)) {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 debugLog("document-start scripts unavailable; using HTML injection fallback");
                 return;
             }
