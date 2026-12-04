@@ -475,7 +475,7 @@ jobs:
         with:
           name: SHARK-VacuumTube-2.1.1-shark2
           path: |
-            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-clean.apk
+            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-shark2.apk
             ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK_BUILD_INFO.txt
           if-no-files-found: error
           retention-days: 14
