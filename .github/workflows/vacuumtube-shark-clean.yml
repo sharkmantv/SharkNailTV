@@ -107,28 +107,28 @@ jobs:
 
           $gradlePath = Join-Path $android 'app\build.gradle.kts'
           $gradle = [IO.File]::ReadAllText($gradlePath)
-          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark2"'
-          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111002'
-          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.2"'
+          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark3"'
+          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111003'
+          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.3"'
           [IO.File]::WriteAllText($gradlePath, $gradle, [Text.UTF8Encoding]::new($false))
 
           $manifestPath = Join-Path $android 'app\src\main\AndroidManifest.xml'
           $manifest = [IO.File]::ReadAllText($manifestPath)
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111002"'
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.2"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111003"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.3"'
           [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
 
           # Keep the source namespace for generated R.java, while changing only the installed APK application ID.
           $buildScriptPath = Join-Path $android 'tools\build-apk.ps1'
           $buildScript = [IO.File]::ReadAllText($buildScriptPath)
           $oldLink = '-R $resZip --java $gen --auto-add-overlay `'
-          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark2 `'
+          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark3 `'
           $buildScript = Replace-ExactlyOnce $buildScript $oldLink $newLink
           [IO.File]::WriteAllText($buildScriptPath, $buildScript, [Text.UTF8Encoding]::new($false))
 
           $stringsPath = Join-Path $android 'app\src\main\res\values\strings.xml'
           $strings = [IO.File]::ReadAllText($stringsPath)
-          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube 2</string>'
+          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube 3</string>'
           [IO.File]::WriteAllText($stringsPath, $strings, [Text.UTF8Encoding]::new($false))
 
           # Keep the smoke-test fixture aligned with the actual native defaults.
@@ -177,6 +177,13 @@ jobs:
                           return super.dispatchKeyEvent(event);
                   }
 
+                  if (starboardCode == 32768) {
+                      if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                          bridge.postScript("window.__vtRemoteSelect ? window.__vtRemoteSelect() : (window.__vtStarboardKey && (window.__vtStarboardKey(32768,'keydown'),window.__vtStarboardKey(32768,'keyup')))");
+                      }
+                      return true;
+                  }
+
                   if (event.getAction() == KeyEvent.ACTION_DOWN) {
                       bridge.postScript("window.__vtStarboardKey && window.__vtStarboardKey(" + starboardCode + ",'keydown')");
                       return true;
@@ -193,6 +200,16 @@ jobs:
           '@
           if ([regex]::Matches($main, $mainPattern).Count -ne 1) { throw 'Could not locate MainActivity key handler exactly once' }
           $main = [regex]::Replace($main, $mainPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $mainReplacement }, 1)
+          $main = Replace-ExactlyOnce $main 'private static final int ANDROID_CONFIG_VERSION = 3;' 'private static final int ANDROID_CONFIG_VERSION = 4;'
+          $upgradeNeedle = '            config.putBoolean("ultrawide_feature", false);'
+          $upgradeReplacement = @'
+              config.putBoolean("ultrawide_feature", false);
+              config.putBoolean("adblock", true);
+              config.putBoolean("sponsorblock", true);
+              config.putBoolean("sponsorblock_skip_sponsor", true);
+              config.putBoolean("sponsorblock_skip_selfpromo", true);
+'@
+          $main = Replace-ExactlyOnce $main $upgradeNeedle $upgradeReplacement.TrimEnd()
           [IO.File]::WriteAllText($mainPath, $main, [Text.UTF8Encoding]::new($false))
 
           # Add keyCode fallbacks for Android TV remotes whose WebView KeyboardEvent.key is "Unidentified".
@@ -451,12 +468,12 @@ jobs:
           $apk = Join-Path $android 'dist\VacuumTube-Android.apk'
           $aapt2 = Join-Path $sdk 'build-tools\35.0.0\aapt2.exe'
           & $aapt2 dump badging $apk | Select-String -Pattern 'package:|application-label:|launchable-activity:'
-          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-shark2.apk') -Force
+          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-shark3.apk') -Force
 
           $info = @(
             'Product: SHARK VacuumTube Android TV',
-            'Version: 2.1.1-shark.2',
-            'Package: rocks.shy.vacuumtube.android.shark2',
+            'Version: 2.1.1-shark.3',
+            'Package: rocks.shy.vacuumtube.android.shark3',
             'Android port commit: 66621cd06b5ac6fcae9e84dd9a1d2c6f58fe3eb1',
             'Official VacuumTube v2.1.1 commit: 8f1ceab66da7cecf2077610ab2d2cb4d88224bf1',
             'Source and build outputs are recreated from pinned Git commits on every run.',
@@ -473,9 +490,9 @@ jobs:
       - name: Upload clean SHARK APK
         uses: actions/upload-artifact@v4
         with:
-          name: SHARK-VacuumTube-2.1.1-shark2
+          name: SHARK-VacuumTube-2.1.1-shark3
           path: |
-            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-shark2.apk
+            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-shark3.apk
             ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK_BUILD_INFO.txt
           if-no-files-found: error
           retention-days: 14
