@@ -85,6 +85,7 @@ jobs:
           $config = [IO.File]::ReadAllText($configPath)
           $config = Replace-ExactlyOnce $config 'json.put("sponsorblock", false);' 'json.put("sponsorblock", true);'
           $config = Replace-ExactlyOnce $config 'json.put("sponsorblock_skip_selfpromo", false);' 'json.put("sponsorblock_skip_selfpromo", true);'
+          $config = Replace-ExactlyOnce $config 'json.put("sponsorblock_skip_selfpromo", false);' 'json.put("sponsorblock_skip_selfpromo", true);'
           $config = Replace-ExactlyOnce $config 'json.put("h264ify", false);' 'json.put("h264ify", true);'
           $config = Replace-ExactlyOnce $config 'json.put("h264ify_disable_webm", true);' 'json.put("h264ify_disable_webm", false);'
           $config = Replace-ExactlyOnce $config 'json.put("h264ify_disable_vp8", true);' 'json.put("h264ify_disable_vp8", false);'
@@ -223,7 +224,7 @@ jobs:
           '@
           if ([regex]::Matches($main, $mainPattern).Count -ne 1) { throw 'Could not locate MainActivity key handler exactly once' }
           $main = [regex]::Replace($main, $mainPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $mainReplacement }, 1)
-          $main = Replace-ExactlyOnce $main 'private static final int ANDROID_CONFIG_VERSION = 3;' 'private static final int ANDROID_CONFIG_VERSION = 4;'
+          $main = Replace-ExactlyOnce $main 'private static final int ANDROID_CONFIG_VERSION = 3;' 'private static final int ANDROID_CONFIG_VERSION = 5;'
           $upgradeNeedle = '            config.putBoolean("ultrawide_feature", false);'
           $upgradeReplacement = @'
                       config.putBoolean("ultrawide_feature", false);
@@ -296,27 +297,14 @@ jobs:
                   emitStarboard(Number(code), type === 'keyup' ? 'keyup' : 'keydown')
               }
 
-              // Android TV's OK/centre key must activate the focused settings row as a real click.
+              // Android TV OK must travel through settings/input.js -> actions.activate().
+              // Calling vtActivate directly bypasses the overlay's normal activation/render lifecycle.
               window.__vtRemoteSelect = function () {
                   var root = document.getElementById('vt-settings-overlay-root')
                   if (root && !root.classList.contains('vt-settings-hidden')) {
-                      var focused = root.querySelector('.vt-focused')
-                      if (focused && typeof focused.vtActivate === 'function') {
-                          try {
-                              focused.vtActivate()
-                              return 'settings'
-                          } catch (err) {
-                              console.error('[SHARK remote] direct row activation failed', err)
-                          }
-                      }
-                      if (focused) {
-                          focused.dispatchEvent(new MouseEvent('click', {
-                              bubbles: true,
-                              cancelable: true,
-                              view: window
-                          }))
-                          return 'settings-click-fallback'
-                      }
+                      emitStarboard(32768, 'keydown')
+                      emitStarboard(32768, 'keyup')
+                      return 'settings'
                   }
 
                   if (isTextEntryFocused()) {
@@ -505,7 +493,7 @@ jobs:
           $sponsor = $sponsor.Replace("            activeVideo = null;", "            detachVideo();")
           [IO.File]::WriteAllText($sponsorPath, $sponsor, [Text.UTF8Encoding]::new($false))
 
-          Write-Host 'SHARK fixes applied: native D-pad dispatch; direct OK click activation; real bubbling key events; SponsorBlock k-anonymous lookup, video-node reattachment and playback-boundary skipping.'
+          Write-Host 'SHARK fixes applied: native D-pad dispatch; OK routed through settings/input.js activation lifecycle; SponsorBlock k-anonymous lookup, video-node reattachment and playback-boundary skipping; config migration v5 forces adblock and SponsorBlock ON.'
           Write-Host 'SHARK defaults verified and config migration forces adblock ON plus SponsorBlock sponsor/self-promo ON; AV1 blocked only; VP9/WebM retained; hardware decode ON; super-resolution removed; Shorts visible.'
 
       - name: Bundle and smoke-test the fresh source
