@@ -107,28 +107,28 @@ jobs:
 
           $gradlePath = Join-Path $android 'app\build.gradle.kts'
           $gradle = [IO.File]::ReadAllText($gradlePath)
-          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark4"'
-          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111004'
-          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.4"'
+          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark5"'
+          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111005'
+          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.5"'
           [IO.File]::WriteAllText($gradlePath, $gradle, [Text.UTF8Encoding]::new($false))
 
           $manifestPath = Join-Path $android 'app\src\main\AndroidManifest.xml'
           $manifest = [IO.File]::ReadAllText($manifestPath)
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111004"'
-          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.4"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111005"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.5"'
           [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
 
           # Keep the source namespace for generated R.java, while changing only the installed APK application ID.
           $buildScriptPath = Join-Path $android 'tools\build-apk.ps1'
           $buildScript = [IO.File]::ReadAllText($buildScriptPath)
           $oldLink = '-R $resZip --java $gen --auto-add-overlay `'
-          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark4 `'
+          $newLink = '-R $resZip --java $gen --auto-add-overlay --rename-manifest-package rocks.shy.vacuumtube.android.shark5 `'
           $buildScript = Replace-ExactlyOnce $buildScript $oldLink $newLink
           [IO.File]::WriteAllText($buildScriptPath, $buildScript, [Text.UTF8Encoding]::new($false))
 
           $stringsPath = Join-Path $android 'app\src\main\res\values\strings.xml'
           $strings = [IO.File]::ReadAllText($stringsPath)
-          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube 4</string>'
+          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube 5</string>'
           [IO.File]::WriteAllText($stringsPath, $strings, [Text.UTF8Encoding]::new($false))
 
           # Keep the smoke-test fixture aligned with the actual native defaults.
@@ -157,10 +157,17 @@ jobs:
           let remoteClickReceived = false
           if (focusedRemoteRow) focusedRemoteRow.addEventListener('click', () => { remoteClickReceived = true }, { once: true })
           const beforeRemoteWrites = bridge.__calls.filter((call) => call.channel === 'set-config').length
-          const remoteSelectResult = window.__vtRemoteSelect()
+          function dispatchNativeAndroidKey(type, keyCode) {
+              const event = new window.KeyboardEvent(type, { key: 'Unidentified', bubbles: true, cancelable: true })
+              Object.defineProperty(event, 'keyCode', { configurable: true, get: () => keyCode })
+              Object.defineProperty(event, 'which', { configurable: true, get: () => keyCode })
+              document.dispatchEvent(event)
+          }
+          dispatchNativeAndroidKey('keydown', 23)
+          dispatchNativeAndroidKey('keyup', 23)
           await new Promise((resolve) => setTimeout(resolve, 300))
           const afterRemoteWrites = bridge.__calls.filter((call) => call.channel === 'set-config').length
-          check('remote OK activates the focused settings row directly', remoteSelectResult === 'settings' && afterRemoteWrites > beforeRemoteWrites, remoteSelectResult + ' / writes=' + beforeRemoteWrites + '->' + afterRemoteWrites)
+          check('native Android OK keyCode 23 activates focused settings row', afterRemoteWrites > beforeRemoteWrites, 'writes=' + beforeRemoteWrites + '->' + afterRemoteWrites)
           '@
           $remoteAddition = $remoteAddition.Replace([string][char]13 + [string][char]10, [string][char]10)
           $test = Replace-ExactlyOnce $test $remoteNeedle ($remoteNeedle + [string][char]10 + $remoteAddition.TrimEnd())
@@ -201,10 +208,9 @@ jobs:
                   }
 
                   if (starboardCode == 32768) {
-                      if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                          bridge.postScript("window.__vtRemoteSelect ? window.__vtRemoteSelect() : (window.__vtStarboardKey && (window.__vtStarboardKey(32768,'keydown'),window.__vtStarboardKey(32768,'keyup')))");
-                      }
-                      return true;
+                      // Let native OK/Enter reach WebView. YouTube handles it outside settings;
+                      // android-glue translates its keyCode only while the settings overlay is open.
+                      return super.dispatchKeyEvent(event);
                   }
 
                   if (event.getAction() == KeyEvent.ACTION_DOWN) {
@@ -296,27 +302,38 @@ jobs:
                   emitStarboard(Number(code), type === 'keyup' ? 'keyup' : 'keydown')
               }
 
-              // Android TV OK must travel through settings/input.js -> actions.activate().
-              // Calling vtActivate directly bypasses the overlay's normal activation/render lifecycle.
-              window.__vtRemoteSelect = function () {
-                  var root = document.getElementById('vt-settings-overlay-root')
-                  if (root && !root.classList.contains('vt-settings-hidden')) {
-                      emitStarboard(32768, 'keydown')
-                      emitStarboard(32768, 'keyup')
-                      return 'settings'
-                  }
-
-                  if (isTextEntryFocused()) {
-                      var active = document.activeElement
-                      active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
-                      active.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
-                      return 'text'
-                  }
-
-                  emitStarboard(32768, 'keydown')
-                  emitStarboard(32768, 'keyup')
-                  return 'starboard'
+              // Pass OK/Enter natively to WebView. Only translate it while VacuumTube settings own input.
+              // Outside the overlay YouTube must receive the original Android event.
+              var ANDROID_OVERLAY_KEYS = {
+                  19: 'ArrowUp', 20: 'ArrowDown', 21: 'ArrowLeft', 22: 'ArrowRight',
+                  23: 'Enter', 66: 'Enter', 96: 'Enter', 109: 'Enter', 160: 'Enter'
               }
+
+              function translateAndroidOverlayKey(event) {
+                  if (event.__vtSynthetic || !settingsOverlayOpen()) return
+                  var keyCode = Number(event.keyCode || event.which || 0)
+                  var key = ANDROID_OVERLAY_KEYS[keyCode]
+                  if (!key) return
+
+                  event.preventDefault()
+                  event.stopImmediatePropagation()
+
+                  var translated
+                  try {
+                      translated = new KeyboardEvent(event.type, {
+                          key: key, code: key, bubbles: true, cancelable: true
+                      })
+                  } catch (err) {
+                      translated = new Event(event.type, { bubbles: true, cancelable: true })
+                  }
+                  try { Object.defineProperty(translated, 'keyCode', { configurable: true, get: function () { return keyCode } }) } catch (err) { }
+                  try { Object.defineProperty(translated, 'which', { configurable: true, get: function () { return keyCode } }) } catch (err) { }
+                  translated.__vtSynthetic = true
+                  document.dispatchEvent(translated)
+              }
+
+              document.addEventListener('keydown', translateAndroidOverlayKey, true)
+              document.addEventListener('keyup', translateAndroidOverlayKey, true)
           '@
           $selectNeedle = $selectNeedle.Replace([string][char]13 + [string][char]10, [string][char]10)
           $selectReplacement = $selectReplacement.Replace([string][char]13 + [string][char]10, [string][char]10)
@@ -492,7 +509,7 @@ jobs:
           $sponsor = $sponsor.Replace("            activeVideo = null;", "            detachVideo();")
           [IO.File]::WriteAllText($sponsorPath, $sponsor, [Text.UTF8Encoding]::new($false))
 
-          Write-Host 'SHARK fixes applied: native D-pad dispatch; OK routed through settings/input.js activation lifecycle; SponsorBlock k-anonymous lookup, video-node reattachment and playback-boundary skipping; config migration v5 forces adblock and SponsorBlock ON.'
+          Write-Host 'SHARK fixes applied: D-pad bridge retained; OK/Enter passes natively to WebView; Android keycodes translated only inside settings; YouTube receives original OK outside settings; SponsorBlock and adblock migration retained.'
           Write-Host 'SHARK defaults verified and config migration forces adblock ON plus SponsorBlock sponsor/self-promo ON; AV1 blocked only; VP9/WebM retained; hardware decode ON; super-resolution removed; Shorts visible.'
 
       - name: Bundle and smoke-test the fresh source
@@ -553,12 +570,12 @@ jobs:
           $apk = Join-Path $android 'dist\VacuumTube-Android.apk'
           $aapt2 = Join-Path $sdk 'build-tools\35.0.0\aapt2.exe'
           & $aapt2 dump badging $apk | Select-String -Pattern 'package:|application-label:|launchable-activity:'
-          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-shark4.apk') -Force
+          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-shark5.apk') -Force
 
           $info = @(
             'Product: SHARK VacuumTube Android TV',
-            'Version: 2.1.1-shark.4',
-            'Package: rocks.shy.vacuumtube.android.shark4',
+            'Version: 2.1.1-shark.5',
+            'Package: rocks.shy.vacuumtube.android.shark5',
             'Android port commit: 66621cd06b5ac6fcae9e84dd9a1d2c6f58fe3eb1',
             'Official VacuumTube v2.1.1 commit: 8f1ceab66da7cecf2077610ab2d2cb4d88224bf1',
             'Source and build outputs are recreated from pinned Git commits on every run.',
@@ -575,9 +592,9 @@ jobs:
       - name: Upload clean SHARK APK
         uses: actions/upload-artifact@v4
         with:
-          name: SHARK-VacuumTube-2.1.1-shark4
+          name: SHARK-VacuumTube-2.1.1-shark5
           path: |
-            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-shark4.apk
+            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-shark5.apk
             ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK_BUILD_INFO.txt
           if-no-files-found: error
           retention-days: 14
