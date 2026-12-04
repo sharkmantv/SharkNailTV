@@ -234,6 +234,11 @@ jobs:
                       config.putBoolean("sponsorblock_skip_selfpromo", true);
           '@
           $main = Replace-ExactlyOnce $main $upgradeNeedle $upgradeReplacement.TrimEnd()
+          # Register the native bridge in WebView. Without this, window.VacuumTube is null:
+          # settings get-config/set-config calls silently return null and Android never receives overlay state.
+          $webViewMarker = '        view.setWebViewClient(webViewClient);'
+          $webViewReplacement = '        view.addJavascriptInterface(bridge, "VacuumTube");' + [string][char]10 + '        view.setWebViewClient(webViewClient);'
+          $main = Replace-ExactlyOnce $main $webViewMarker $webViewReplacement
           [IO.File]::WriteAllText($mainPath, $main, [Text.UTF8Encoding]::new($false))
 
           # Force blockers in the native persisted store on every launch. This deliberately overrides
