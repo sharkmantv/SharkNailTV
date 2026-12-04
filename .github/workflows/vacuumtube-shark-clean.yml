@@ -160,7 +160,7 @@ jobs:
           const remoteSelectResult = window.__vtRemoteSelect()
           await new Promise((resolve) => setTimeout(resolve, 300))
           const afterRemoteWrites = bridge.__calls.filter((call) => call.channel === 'set-config').length
-          check('remote OK activates the focused settings row', remoteSelectResult === 'settings' && remoteClickReceived && afterRemoteWrites > beforeRemoteWrites, remoteSelectResult + ' / click=' + remoteClickReceived + ' / writes=' + beforeRemoteWrites + '->' + afterRemoteWrites)
+          check('remote OK activates the focused settings row directly', remoteSelectResult === 'settings' && afterRemoteWrites > beforeRemoteWrites, remoteSelectResult + ' / writes=' + beforeRemoteWrites + '->' + afterRemoteWrites)
           '@
           $remoteAddition = $remoteAddition.Replace([string][char]13 + [string][char]10, [string][char]10)
           $test = Replace-ExactlyOnce $test $remoteNeedle ($remoteNeedle + [string][char]10 + $remoteAddition.TrimEnd())
