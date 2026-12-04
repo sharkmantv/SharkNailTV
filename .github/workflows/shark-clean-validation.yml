@@ -1,0 +1,16 @@
+name: SHARK clean branch validation
+
+on:
+  push:
+    branches:
+      - vacuumtube-shark-clean-2026-12-04
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm workflow runner starts
+        run: echo "SHARK branch validation runner started"
