@@ -141,6 +141,19 @@ jobs:
           $test = Replace-ExactlyOnce $test 'h264ify_disable_webm: true,' 'h264ify_disable_webm: false,'
           $test = Replace-ExactlyOnce $test 'h264ify_disable_vp8: true,' 'h264ify_disable_vp8: false,'
           $test = Replace-ExactlyOnce $test 'h264ify_disable_vp9: true,' 'h264ify_disable_vp9: false,'
+          $test = ([IO.File]::ReadAllText($testPath)).Replace([string][char]13 + [string][char]10, [string][char]10)
+          $defaultNeedle = "check('native bridge received get-config', bridge.__calls.some((c) => c.channel === 'get-config'))"
+          $defaultReplacement = $defaultNeedle + [string][char]10 + "check('SHARK adblock and SponsorBlock defaults are ON', bridge.__config.adblock === true && bridge.__config.sponsorblock === true && bridge.__config.sponsorblock_skip_sponsor === true && bridge.__config.sponsorblock_skip_selfpromo === true)"
+          $test = Replace-ExactlyOnce $test $defaultNeedle $defaultReplacement
+          $remoteNeedle = "window.__vtEnter()" + [string][char]10 + "check('__vtEnter emits Starboard select (32768)', starboardSeen.includes('keydown:32768'), starboardSeen.join(' '))"
+          $remoteAddition = @'
+          const beforeRemoteSelect = bridge.__config.adblock
+          const remoteSelectResult = window.__vtRemoteSelect()
+          await new Promise((resolve) => setTimeout(resolve, 300))
+          check('remote OK activates the focused settings row', remoteSelectResult === 'settings' && bridge.__config.adblock !== beforeRemoteSelect, remoteSelectResult + ' / adblock=' + bridge.__config.adblock)
+'@
+          $remoteAddition = $remoteAddition.Replace([string][char]13 + [string][char]10, [string][char]10)
+          $test = Replace-ExactlyOnce $test $remoteNeedle ($remoteNeedle + [string][char]10 + $remoteAddition.TrimEnd())
           [IO.File]::WriteAllText($testPath, $test, [Text.UTF8Encoding]::new($false))
 
           # Native Android TV remotes can send keyCode values while WebView exposes an empty or nonstandard event.key.
@@ -208,7 +221,7 @@ jobs:
               config.putBoolean("sponsorblock", true);
               config.putBoolean("sponsorblock_skip_sponsor", true);
               config.putBoolean("sponsorblock_skip_selfpromo", true);
-'@
+          '@
           $main = Replace-ExactlyOnce $main $upgradeNeedle $upgradeReplacement.TrimEnd()
           [IO.File]::WriteAllText($mainPath, $main, [Text.UTF8Encoding]::new($false))
 
@@ -236,6 +249,73 @@ jobs:
           $glueCount = [regex]::Matches($glue, [regex]::Escape($glueNeedle)).Count
           if ($glueCount -ne 2) { throw "Expected two key translation sites; found $glueCount" }
           $glue = $glue.Replace($glueNeedle, 'var code = starboardCodeFor(event)')
+
+          # Use real bubbling KeyboardEvents so VacuumTube's settings input handler receives key names.
+          $glue = ([IO.File]::ReadAllText($gluePath)).Replace([string][char]13 + [string][char]10, [string][char]10)
+          $emitPattern = '(?s)    function emitStarboard\(code, type\) \{.*?\r?\n    \}'
+          $emitReplacement = @'
+              function emitStarboard(code, type) {
+                  var name = KEY_NAMES[code] || ''
+                  var event
+                  try {
+                      event = new KeyboardEvent(type, {
+                          key: name,
+                          code: name,
+                          bubbles: true,
+                          cancelable: true
+                      })
+                  } catch (err) {
+                      event = new Event(type, { bubbles: true, cancelable: true })
+                  }
+                  try { Object.defineProperty(event, 'keyCode', { configurable: true, get: function () { return code } }) } catch (err) { }
+                  try { Object.defineProperty(event, 'which', { configurable: true, get: function () { return code } }) } catch (err) { }
+                  event.__vtSynthetic = true
+                  document.dispatchEvent(event)
+              }
+          '@
+          if ([regex]::Matches($glue, $emitPattern).Count -ne 1) { throw 'Could not locate Starboard event emitter' }
+          $glue = [regex]::Replace($glue, $emitPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $emitReplacement }, 1)
+
+          $selectNeedle = @'
+              window.__vtStarboardKey = function (code, type) {
+                  emitStarboard(Number(code), type === 'keyup' ? 'keyup' : 'keydown')
+              }
+          '@
+          $selectReplacement = @'
+              window.__vtStarboardKey = function (code, type) {
+                  emitStarboard(Number(code), type === 'keyup' ? 'keyup' : 'keydown')
+              }
+
+              // Android TV's OK/centre key must activate the focused settings row as a real click.
+              window.__vtRemoteSelect = function () {
+                  var root = document.getElementById('vt-settings-overlay-root')
+                  if (root && !root.classList.contains('vt-settings-hidden')) {
+                      var focused = root.querySelector('.vt-focused')
+                      if (focused) {
+                          focused.dispatchEvent(new MouseEvent('click', {
+                              bubbles: true,
+                              cancelable: true,
+                              view: window
+                          }))
+                          return 'settings'
+                      }
+                  }
+
+                  if (isTextEntryFocused()) {
+                      var active = document.activeElement
+                      active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
+                      active.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
+                      return 'text'
+                  }
+
+                  emitStarboard(32768, 'keydown')
+                  emitStarboard(32768, 'keyup')
+                  return 'starboard'
+              }
+          '@
+          $selectNeedle = $selectNeedle.Replace([string][char]13 + [string][char]10, [string][char]10)
+          $selectReplacement = $selectReplacement.Replace([string][char]13 + [string][char]10, [string][char]10)
+          $glue = Replace-ExactlyOnce $glue $selectNeedle $selectReplacement
           [IO.File]::WriteAllText($gluePath, $glue, [Text.UTF8Encoding]::new($false))
 
           # SponsorBlock: use its documented k-anonymous hash-prefix endpoint, validate the response,
