@@ -256,49 +256,34 @@ jobs:
           $configSource = Replace-ExactlyOnce $configSource $configMarker $configReplacement.TrimEnd()
           [IO.File]::WriteAllText($configPath, $configSource, [Text.UTF8Encoding]::new($false))
 
-          # Enforce blockers on every native config read and write, not only at first load.
+          # Enforce blockers on every native config read and write.
           $configSource = [IO.File]::ReadAllText($configPath)
-          $getMarker = @'
-              public synchronized JSONObject get() {
-                  return values;
-              }
-          '@
-          $getReplacement = @'
-              private void enforceSharkBlockers() {
-                  try {
-                      values.put("adblock", true);
-                      values.put("sponsorblock", true);
-                      values.put("sponsorblock_skip_sponsor", true);
-                      values.put("sponsorblock_skip_selfpromo", true);
-                  } catch (JSONException ignored) {
-                  }
-              }
-
-              public synchronized JSONObject get() {
-                  enforceSharkBlockers();
-                  persist();
-                  return values;
-              }
-          '@
-          $configSource = Replace-ExactlyOnce $configSource $getMarker $getReplacement.TrimEnd()
-          $updateMarker = @'
-              public synchronized JSONObject update(JSONObject patch) {
-                  if (patch != null) merge(values, patch);
-                  persist();
-                  return values;
-              }
-          '@
-          $updateReplacement = @'
-              public synchronized JSONObject update(JSONObject patch) {
-                  if (patch != null) merge(values, patch);
-                  enforceSharkBlockers();
-                  persist();
-                  return values;
-              }
-          '@
-          $configSource = Replace-ExactlyOnce $configSource $updateMarker $updateReplacement.TrimEnd()
+          $getPattern = '    public synchronized JSONObject get\(\) \{\r?\n        return values;\r?\n    \}'
+          $getReplacement = "    private void enforceSharkBlockers() {" + [string][char]10 +
+              "        try {" + [string][char]10 +
+              '            values.put("adblock", true);' + [string][char]10 +
+              '            values.put("sponsorblock", true);' + [string][char]10 +
+              '            values.put("sponsorblock_skip_sponsor", true);' + [string][char]10 +
+              '            values.put("sponsorblock_skip_selfpromo", true);' + [string][char]10 +
+              "        } catch (JSONException ignored) {}" + [string][char]10 +
+              "    }" + [string][char]10 + [string][char]10 +
+              "    public synchronized JSONObject get() {" + [string][char]10 +
+              "        enforceSharkBlockers();" + [string][char]10 +
+              "        persist();" + [string][char]10 +
+              "        return values;" + [string][char]10 +
+              "    }"
+          if ([regex]::Matches($configSource, $getPattern).Count -ne 1) { throw 'Could not locate VTConfig.get()' }
+          $configSource = [regex]::Replace($configSource, $getPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $getReplacement }, 1)
+          $updatePattern = '    public synchronized JSONObject update\(JSONObject patch\) \{\r?\n        if \(patch != null\) merge\(values, patch\);\r?\n        persist\(\);\r?\n        return values;\r?\n    \}'
+          $updateReplacement = "    public synchronized JSONObject update(JSONObject patch) {" + [string][char]10 +
+              "        if (patch != null) merge(values, patch);" + [string][char]10 +
+              "        enforceSharkBlockers();" + [string][char]10 +
+              "        persist();" + [string][char]10 +
+              "        return values;" + [string][char]10 +
+              "    }"
+          if ([regex]::Matches($configSource, $updatePattern).Count -ne 1) { throw 'Could not locate VTConfig.update()' }
+          $configSource = [regex]::Replace($configSource, $updatePattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $updateReplacement }, 1)
           [IO.File]::WriteAllText($configPath, $configSource, [Text.UTF8Encoding]::new($false))
-
           # Track settings overlay state natively so the Activity can route OK reliably.
           $bridgePath = Join-Path $android 'app\src\main\java\rocks\shy\vacuumtube\android\VTBridge.java'
           $bridgeSource = [IO.File]::ReadAllText($bridgePath)
