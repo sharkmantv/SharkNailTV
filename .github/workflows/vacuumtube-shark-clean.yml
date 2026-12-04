@@ -151,7 +151,7 @@ jobs:
           const remoteSelectResult = window.__vtRemoteSelect()
           await new Promise((resolve) => setTimeout(resolve, 300))
           check('remote OK activates the focused settings row', remoteSelectResult === 'settings' && bridge.__config.adblock !== beforeRemoteSelect, remoteSelectResult + ' / adblock=' + bridge.__config.adblock)
-'@
+          '@
           $remoteAddition = $remoteAddition.Replace([string][char]13 + [string][char]10, [string][char]10)
           $test = Replace-ExactlyOnce $test $remoteNeedle ($remoteNeedle + [string][char]10 + $remoteAddition.TrimEnd())
           [IO.File]::WriteAllText($testPath, $test, [Text.UTF8Encoding]::new($false))
@@ -487,8 +487,8 @@ jobs:
           $sponsor = $sponsor.Replace("            activeVideo = null;", "            detachVideo();")
           [IO.File]::WriteAllText($sponsorPath, $sponsor, [Text.UTF8Encoding]::new($false))
 
-          Write-Host 'SHARK fixes applied: native D-pad/select dispatch; keyCode fallback; SponsorBlock k-anonymous lookup, video-node reattachment and playback-boundary skipping.'
-          Write-Host 'SHARK defaults verified: adblock ON; SponsorBlock ON (sponsor + self-promo); AV1 blocked only; VP9/WebM retained; hardware decode ON; super-resolution removed; Shorts visible.'
+          Write-Host 'SHARK fixes applied: native D-pad dispatch; direct OK click activation; real bubbling key events; SponsorBlock k-anonymous lookup, video-node reattachment and playback-boundary skipping.'
+          Write-Host 'SHARK defaults verified and config migration forces adblock ON plus SponsorBlock sponsor/self-promo ON; AV1 blocked only; VP9/WebM retained; hardware decode ON; super-resolution removed; Shorts visible.'
 
       - name: Bundle and smoke-test the fresh source
         shell: pwsh
