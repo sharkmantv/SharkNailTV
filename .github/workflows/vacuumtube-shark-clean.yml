@@ -314,6 +314,8 @@ jobs:
                   }
                   return 'not-ready'
               }
+
+              function isTextEntryFocused() {
           '@
           $glue = Replace-ExactlyOnce $glue $glueMarker $selectHelper.TrimEnd()
           $glueReplacement = @'
