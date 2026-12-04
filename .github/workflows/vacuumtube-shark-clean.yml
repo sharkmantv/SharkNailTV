@@ -314,7 +314,8 @@ jobs:
                   }
                   return 'not-ready'
               }
-'@
+          '@
+          $glue = Replace-ExactlyOnce $glue $glueMarker $selectHelper.TrimEnd()
           $glueReplacement = @'
               var STARBOARD_ANDROID_KEYCODES = {
                   19: 32785, 20: 32786, 21: 32787, 22: 32788,
