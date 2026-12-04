@@ -85,7 +85,6 @@ jobs:
           $config = [IO.File]::ReadAllText($configPath)
           $config = Replace-ExactlyOnce $config 'json.put("sponsorblock", false);' 'json.put("sponsorblock", true);'
           $config = Replace-ExactlyOnce $config 'json.put("sponsorblock_skip_selfpromo", false);' 'json.put("sponsorblock_skip_selfpromo", true);'
-          $config = Replace-ExactlyOnce $config 'json.put("sponsorblock_skip_selfpromo", false);' 'json.put("sponsorblock_skip_selfpromo", true);'
           $config = Replace-ExactlyOnce $config 'json.put("h264ify", false);' 'json.put("h264ify", true);'
           $config = Replace-ExactlyOnce $config 'json.put("h264ify_disable_webm", true);' 'json.put("h264ify_disable_webm", false);'
           $config = Replace-ExactlyOnce $config 'json.put("h264ify_disable_vp8", true);' 'json.put("h264ify_disable_vp8", false);'
