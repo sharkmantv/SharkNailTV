@@ -190,7 +190,7 @@ jobs:
 
               @Override
               public boolean onKeyDown(int keyCode, KeyEvent event) {
-'@
+          '@
           if ([regex]::Matches($main, $mainPattern).Count -ne 1) { throw 'Could not locate MainActivity key handler exactly once' }
           $main = [regex]::Replace($main, $mainPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $mainReplacement }, 1)
           [IO.File]::WriteAllText($mainPath, $main, [Text.UTF8Encoding]::new($false))
@@ -212,7 +212,7 @@ jobs:
               }
 
               function isTextEntryFocused() {
-'@
+          '@
           if ([regex]::Matches($glue, [regex]::Escape($glueMarker)).Count -ne 1) { throw 'Could not locate Android glue key helper' }
           $glue = $glue.Replace($glueMarker, $glueReplacement)
           $glueNeedle = 'var code = STARBOARD[event.key]'
@@ -283,7 +283,7 @@ jobs:
           }
 
           //gradients for the segments
-'@
+          '@
           if ([regex]::Matches($sponsor, $fetchPattern).Count -ne 1) { throw 'Could not locate SponsorBlock segment lookup' }
           $sponsor = [regex]::Replace($sponsor, $fetchPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $fetchReplacement }, 1)
 
@@ -340,7 +340,7 @@ jobs:
               }, 500)
 
               const checkForSponsorSkip = function () {
-'@
+          '@
           if ([regex]::Matches($sponsor, $attachPattern).Count -ne 1) { throw 'Could not locate SponsorBlock video attachment block' }
           $sponsor = [regex]::Replace($sponsor, $attachPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $attachReplacement }, 1)
 
@@ -374,7 +374,7 @@ jobs:
               }
 
               const onNavigate
-'@
+          '@
           if ([regex]::Matches($sponsor, $skipPattern).Count -ne 1) { throw 'Could not locate SponsorBlock skip handler' }
           $sponsor = [regex]::Replace($sponsor, $skipPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $skipReplacement }, 1)
 
