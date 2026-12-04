@@ -1,0 +1,225 @@
+name: SHARK VacuumTube clean Android build
+
+on:
+  push:
+    branches:
+      - vacuumtube-shark-clean-2026-12-04
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build clean Android TV APK
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Fetch pinned upstream sources into an empty workspace
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'vacuumtube-clean'
+          $android = Join-Path $root 'android'
+          $upstream = Join-Path $root 'upstream'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+
+          git init $android
+          git -C $android remote add origin https://github.com/jowvikz/VacuumTube-Android.git
+          git -C $android fetch --depth 1 origin 66621cd06b5ac6fcae9e84dd9a1d2c6f58fe3eb1
+          git -C $android checkout --detach FETCH_HEAD
+
+          git init $upstream
+          git -C $upstream remote add origin https://github.com/shy1132/VacuumTube.git
+          git -C $upstream fetch --depth 1 origin 8f1ceab66da7cecf2077610ab2d2cb4d88224bf1
+          git -C $upstream checkout --detach FETCH_HEAD
+
+          Write-Host "Android TV port commit: $(git -C $android rev-parse HEAD)"
+          Write-Host "Official VacuumTube v2.1.1 commit: $(git -C $upstream rev-parse HEAD)"
+
+          # Copy only upstream preload modules verified as Android-compatible.
+          # Android-specific key, WebView, DIAL and settings glue stays from the clean Android port.
+          $relativePaths = @(
+            'config.js',
+            'index.js',
+            'modules\adblock.js',
+            'modules\sponsorblock.js',
+            'modules\h264ify.js',
+            'modules\media-capabilities.js',
+            'modules\settings\pages\sponsorblock.js'
+          )
+          foreach ($relative in $relativePaths) {
+            $source = Join-Path $upstream ("src\preload\" + $relative)
+            $target = Join-Path $android ("vendor\vacuumtube-preload\src\preload\" + $relative)
+            if (-not (Test-Path $source)) { throw "Missing upstream source: $source" }
+            Copy-Item -LiteralPath $source -Destination $target -Force
+          }
+
+          "Android port commit: 66621cd06b5ac6fcae9e84dd9a1d2c6f58fe3eb1" | Set-Content (Join-Path $root 'SOURCE_LOCK.txt')
+          "Official VacuumTube v2.1.1 commit: 8f1ceab66da7cecf2077610ab2d2cb4d88224bf1" | Add-Content (Join-Path $root 'SOURCE_LOCK.txt')
+          "Build tree is cloned fresh for every run; no previous APK, bundle or build output is imported." | Add-Content (Join-Path $root 'SOURCE_LOCK.txt')
+
+      - name: Apply SHARK defaults and clean package identity
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'vacuumtube-clean'
+          $android = Join-Path $root 'android'
+
+          function Replace-ExactlyOnce([string]$text, [string]$old, [string]$new) {
+            $count = [regex]::Matches($text, [regex]::Escape($old)).Count
+            if ($count -ne 1) { throw "Expected exactly one occurrence of '$old'; found $count" }
+            return $text.Replace($old, $new)
+          }
+
+          $configPath = Join-Path $android 'app\src\main\java\rocks\shy\vacuumtube\android\VTConfig.java'
+          $config = [IO.File]::ReadAllText($configPath)
+          $config = Replace-ExactlyOnce $config 'json.put("sponsorblock", false);' 'json.put("sponsorblock", true);'
+          $config = Replace-ExactlyOnce $config 'json.put("sponsorblock_skip_selfpromo", false);' 'json.put("sponsorblock_skip_selfpromo", true);'
+          $config = Replace-ExactlyOnce $config 'json.put("h264ify", false);' 'json.put("h264ify", true);'
+          $config = Replace-ExactlyOnce $config 'json.put("h264ify_disable_webm", true);' 'json.put("h264ify_disable_webm", false);'
+          $config = Replace-ExactlyOnce $config 'json.put("h264ify_disable_vp8", true);' 'json.put("h264ify_disable_vp8", false);'
+          $config = Replace-ExactlyOnce $config 'json.put("h264ify_disable_vp9", true);' 'json.put("h264ify_disable_vp9", false);'
+          $config = Replace-ExactlyOnce $config 'json.put("remove_super_resolution", false);' 'json.put("remove_super_resolution", true);'
+          foreach ($required in @(
+            'json.put("adblock", true);',
+            'json.put("sponsorblock", true);',
+            'json.put("sponsorblock_skip_sponsor", true);',
+            'json.put("sponsorblock_skip_selfpromo", true);',
+            'json.put("h264ify", true);',
+            'json.put("h264ify_disable_av1", true);',
+            'json.put("hardware_decoding", true);',
+            'json.put("remove_super_resolution", true);',
+            'json.put("hide_shorts", false);'
+          )) {
+            if (-not $config.Contains($required)) { throw "Required clean-build default missing: $required" }
+          }
+          [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
+
+          $gradlePath = Join-Path $android 'app\build.gradle.kts'
+          $gradle = [IO.File]::ReadAllText($gradlePath)
+          $gradle = Replace-ExactlyOnce $gradle 'applicationId = "rocks.shy.vacuumtube.android"' 'applicationId = "rocks.shy.vacuumtube.android.shark"'
+          $gradle = Replace-ExactlyOnce $gradle 'versionCode = 2000000' 'versionCode = 2111001'
+          $gradle = Replace-ExactlyOnce $gradle 'versionName = "2.0.0-android"' 'versionName = "2.1.1-shark.1"'
+          [IO.File]::WriteAllText($gradlePath, $gradle, [Text.UTF8Encoding]::new($false))
+
+          $manifestPath = Join-Path $android 'app\src\main\AndroidManifest.xml'
+          $manifest = [IO.File]::ReadAllText($manifestPath)
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionCode="2000000"' 'android:versionCode="2111001"'
+          $manifest = Replace-ExactlyOnce $manifest 'android:versionName="2.0.0-android"' 'android:versionName="2.1.1-shark.1"'
+          [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
+
+          $stringsPath = Join-Path $android 'app\src\main\res\values\strings.xml'
+          $strings = [IO.File]::ReadAllText($stringsPath)
+          $strings = Replace-ExactlyOnce $strings '<string name="app_name">VacuumTube</string>' '<string name="app_name">SHARK VacuumTube</string>'
+          [IO.File]::WriteAllText($stringsPath, $strings, [Text.UTF8Encoding]::new($false))
+
+          # Keep the smoke-test fixture aligned with the actual native defaults.
+          $testPath = Join-Path $android 'tools\smoke-test.mjs'
+          $test = [IO.File]::ReadAllText($testPath)
+          $test = Replace-ExactlyOnce $test 'sponsorblock: false,' 'sponsorblock: true,'
+          $test = Replace-ExactlyOnce $test 'sponsorblock_skip_selfpromo: false,' 'sponsorblock_skip_selfpromo: true,'
+          $test = Replace-ExactlyOnce $test 'remove_super_resolution: false,' 'remove_super_resolution: true,'
+          $test = Replace-ExactlyOnce $test 'h264ify: false,' 'h264ify: true,'
+          $test = Replace-ExactlyOnce $test 'h264ify_disable_webm: true,' 'h264ify_disable_webm: false,'
+          $test = Replace-ExactlyOnce $test 'h264ify_disable_vp8: true,' 'h264ify_disable_vp8: false,'
+          $test = Replace-ExactlyOnce $test 'h264ify_disable_vp9: true,' 'h264ify_disable_vp9: false,'
+          [IO.File]::WriteAllText($testPath, $test, [Text.UTF8Encoding]::new($false))
+
+          Write-Host 'SHARK defaults verified: adblock ON; SponsorBlock ON (sponsor + self-promo); AV1 blocked only; VP9/WebM retained; hardware decode ON; super-resolution removed; Shorts visible.'
+
+      - name: Bundle and smoke-test the fresh source
+        shell: pwsh
+        run: |
+          $android = Join-Path $env:RUNNER_TEMP 'vacuumtube-clean\android'
+          Push-Location (Join-Path $android 'tools')
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
+          node bundle-preload.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'preload bundle generation failed' }
+          node smoke-test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'preload smoke tests failed' }
+          Pop-Location
+
+      - name: Install Android SDK build-tools 35.0.0 and platform 35
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'android-sdk'
+          $downloads = Join-Path $sdk '_downloads'
+          New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+
+          $items = @(
+            @{ url = 'https://dl.google.com/android/repository/build-tools_r35_windows.zip'; sha1 = 'af059bb67cf7786f45ee0db85e2d24985df1b4b6'; final = 'build-tools\35.0.0' },
+            @{ url = 'https://dl.google.com/android/repository/platform-35_r02.zip'; sha1 = '0bb560a90a7a2cbd0dd8348224d518b638fe7949'; final = 'platforms\android-35' }
+          )
+
+          foreach ($item in $items) {
+            $zip = Join-Path $downloads (Split-Path $item.url -Leaf)
+            Invoke-WebRequest -Uri $item.url -OutFile $zip
+            $hash = (Get-FileHash $zip -Algorithm SHA1).Hash.ToLower()
+            if ($hash -ne $item.sha1) { throw "SHA-1 mismatch for $zip" }
+
+            $extracted = Join-Path $downloads ([IO.Path]::GetFileNameWithoutExtension($zip))
+            Expand-Archive -Path $zip -DestinationPath $extracted -Force
+            $inner = Get-ChildItem $extracted -Directory | Select-Object -First 1
+            $target = Join-Path $sdk $item.final
+            New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
+            Move-Item $inner.FullName $target -Force
+          }
+
+      - name: Build and sign APK from the clean source checkout
+        shell: pwsh
+        run: |
+          $android = Join-Path $env:RUNNER_TEMP 'vacuumtube-clean\android'
+          $sdk = Join-Path $env:RUNNER_TEMP 'android-sdk'
+          & (Join-Path $android 'tools\build-apk.ps1') -Sdk $sdk -JavaHome $env:JAVA_HOME
+          if ($LASTEXITCODE -ne 0) { throw 'APK build failed' }
+
+      - name: Verify APK signature, package and manifest
+        shell: pwsh
+        run: |
+          $android = Join-Path $env:RUNNER_TEMP 'vacuumtube-clean\android'
+          $sdk = Join-Path $env:RUNNER_TEMP 'android-sdk'
+          & (Join-Path $android 'tools\verify-apk.ps1') -Sdk $sdk
+          if ($LASTEXITCODE -ne 0) { throw 'APK verification failed' }
+
+          $apk = Join-Path $android 'dist\VacuumTube-Android.apk'
+          $aapt2 = Join-Path $sdk 'build-tools\35.0.0\aapt2.exe'
+          & $aapt2 dump badging $apk | Select-String -Pattern 'package:|application-label:|launchable-activity:'
+          Copy-Item $apk (Join-Path $android 'dist\SHARK-VacuumTube-2.1.1-clean.apk') -Force
+
+          $info = @(
+            'Product: SHARK VacuumTube Android TV',
+            'Version: 2.1.1-shark.1',
+            'Package: rocks.shy.vacuumtube.android.shark',
+            'Android port commit: 66621cd06b5ac6fcae9e84dd9a1d2c6f58fe3eb1',
+            'Official VacuumTube v2.1.1 commit: 8f1ceab66da7cecf2077610ab2d2cb4d88224bf1',
+            'Source and build outputs are recreated from pinned Git commits on every run.',
+            'No previous APK, extracted APK contents, cached bundle or prior build output is reused.',
+            'Built-in YouTube ad filtering: enabled.',
+            'SponsorBlock: enabled for sponsor and self-promotion categories.',
+            'AV1: disabled; VP9, VP8 and WebM retained.',
+            'Hardware decoding: enabled.',
+            'Super-resolution: disabled.',
+            'Shorts: visible; portrait video remains contained.'
+          )
+          $info | Set-Content (Join-Path $android 'dist\SHARK_BUILD_INFO.txt')
+
+      - name: Upload clean SHARK APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHARK-VacuumTube-2.1.1-clean
+          path: |
+            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK-VacuumTube-2.1.1-clean.apk
+            ${{ runner.temp }}\vacuumtube-clean\android\dist\SHARK_BUILD_INFO.txt
+          if-no-files-found: error
+          retention-days: 14

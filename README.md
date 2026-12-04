@@ -1,4 +1,27 @@
-# SharkNailTV 14.3
-Open this root in Android Studio. Install Android SDK Platform 36, use JDK 17 or compatible JDK, and sync with Gradle 8.13. AGP 8.13.2 and Kotlin/Compose compiler 2.3.0 are configured. Media3 1.11.1 retained. Source package only; compilation and dependency resolution not tested. Existing project has wrapper properties but no wrapper scripts or JAR; Android Studio may need Gradle 8.13 configured manually.
+# SHARK VacuumTube clean build
 
-See BUILD_15_6.md for changes and build requirements.
+This branch is a build controller only. It intentionally contains no APK, extracted APK, old Android project, compiled preload bundle, Gradle output, or previous experimental patch.
+
+Every run creates a fresh Windows runner workspace and fetches two pinned public source revisions:
+
+- Android TV port: `jowvikz/VacuumTube-Android`, commit `66621cd06b5ac6fcae9e84dd9a1d2c6f58fe3eb1`.
+- Official VacuumTube desktop source v2.1.1: `shy1132/VacuumTube`, commit `8f1ceab66da7cecf2077610ab2d2cb4d88224bf1`.
+
+Only upstream preload modules verified compatible with the Android port are copied into the clean Android source tree. Android-specific WebView, DIAL, input, navigation and CSP integration remain from the Android port.
+
+## Clean build defaults
+
+- Built-in YouTube ad filtering: enabled.
+- SponsorBlock: enabled for sponsor and self-promotion categories.
+- AV1: disabled; VP9, VP8 and WebM remain available.
+- Hardware decoding: enabled.
+- Super-resolution removal: enabled.
+- Shorts remain visible and portrait video remains contained.
+- New package ID: `rocks.shy.vacuumtube.android.shark`.
+- Version: `2.1.1-shark.1`.
+
+The workflow builds and signs a debug APK, runs the upstream Android port smoke tests, verifies the APK, and uploads the result as a GitHub Actions artifact. It does not publish to the existing app's `main` branch or reuse previous build artifacts.
+
+## Build output
+
+GitHub Actions artifact: `SHARK-VacuumTube-2.1.1-clean`.
